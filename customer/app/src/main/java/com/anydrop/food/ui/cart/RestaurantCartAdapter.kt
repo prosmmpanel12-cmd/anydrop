@@ -11,6 +11,7 @@ import com.anydrop.food.data.RestaurantCart
 import com.anydrop.food.databinding.ItemRestaurantCartSectionBinding
 import com.anydrop.food.network.ApiClient
 import com.anydrop.food.network.SuggestedItem
+import com.anydrop.food.network.toMenuItem
 import kotlinx.coroutines.launch
 
 /**

@@ -4102,3 +4102,30 @@ Open: #2 (real build/device/live-DB verification — docs/160 + docs/161 each
 carry a device checklist to run together), `frequently_reordered` tag, #25
 dark mode (mechanical but large), and #16/#23/#24/#26 (each needs an owner
 decision first).
+
+---
+
+## 2026-09-20 (continued) — FIRST REAL CI BUILD: Restaurant + Rider green,
+## Customer had 1 error (fixed)
+
+App owner uploaded GitHub Actions logs (`build-apks.yml`, run 04:54 UTC).
+Restaurant: BUILD SUCCESSFUL. Rider: BUILD SUCCESSFUL. Customer: BUILD FAILED,
+one error — `RestaurantCartAdapter.kt:132 Unresolved reference: toMenuItem`.
+Cause: missing `import com.anydrop.food.network.toMenuItem` in a file written
+2026-09-16 (item #18 cart placement), NOT in this session's edits. Fixed with
+one import line; swept all 8 `.toMenuItem()` callers, all resolve. Full detail:
+`docs/162_Handover_2026-09-20_FirstRealCIBuild_CustomerImportFix.md`.
+
+Proven: resource merge/processing passed, so item #20's 3 color selectors and
+both edited layouts are valid. NOT proven: any Kotlin (compile failed, and
+Kotlin reports errors in phases, so no further errors != compiles). Still no
+compiled precedent for `chipBackgroundColor`/`chipStrokeColor`/
+`isCheckedIconVisible` property syntax in RestaurantDetailActivity — fallback
+is the explicit setters if the next build rejects them.
+
+Lesson: brace-balance / XML / "symbol exists somewhere" checks all passed and a
+real compiler still found a bug in seconds — they catch typos, not import or
+scoping errors. Treat unbuilt work as unverified until CI is green.
+
+**NEXT SESSION:** push the fix, re-run CI, send the new logs. Device
+checklists (docs/160, 161) only after all three apps are green.
