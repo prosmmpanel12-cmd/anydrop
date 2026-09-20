@@ -46,6 +46,13 @@
     <string name="error_invalid_mobile">Enter a valid 10-digit mobile number</string>
     <string name="error_email_registered">This email is already registered</string>
     <string name="error_network">Network error — check your connection</string>
+    <!-- Deep Plan §27 (item #15, 2026-09-15) — RiderMainActivity's
+         shell-level offline banner, and the offline-specific toast used
+         in place of error_network wherever a screen can now tell the
+         difference (NetworkMonitor.isOnline()) between "no internet" and
+         "server/API actually failed while online". -->
+    <string name="offline_banner_text">No internet connection — reconnecting…</string>
+    <string name="error_offline_action_blocked">You\'re offline — this needs an internet connection. It\'ll retry once you\'re back online.</string>
 
     <!-- Application status -->
     <string name="status_title">Application Status</string>
@@ -89,6 +96,17 @@
     <string name="dashboard_cod_blocked_banner">You\'ve reached your cash hold limit (₹%.0f). Deposit your COD cash to receive new orders.</string>
     <string name="dashboard_went_online">You\'re online ✓</string>
     <string name="dashboard_went_offline">You\'re offline</string>
+
+    <!-- PENDING_FEATURES_PRIORITY_2026-09-12.md item #7a (2026-09-13) —
+         browse-and-pick entry point + its dedicated list screen. -->
+    <string name="dashboard_browse_available_orders">Browse Available Orders</string>
+    <string name="available_orders_title">Available Orders</string>
+    <string name="available_orders_empty">No orders available right now</string>
+    <string name="available_orders_accept">Accept</string>
+    <string name="error_order_cod_limit_reached">You\'ve reached your cash hold limit \u2014 deposit COD cash to accept this order</string>
+    <string name="error_order_multi_order_limit_reached">You\'re already at your active-order limit</string>
+    <string name="error_order_out_of_range">This order is now too far from your other deliveries</string>
+    <string name="error_order_already_taken">This order was just taken by another rider</string>
 
     <!-- Assignment engine (Phase 3 R3, doc 85) -->
     <string name="dashboard_new_delivery">NEW DELIVERY</string>
@@ -150,6 +168,8 @@
     <string name="cd_navigate_restaurant">Navigate to restaurant</string>
     <string name="cd_navigate_customer">Navigate to customer</string>
     <string name="order_detail_load_failed">Couldn\'t load order details</string>
+    <!-- Deep Plan §27 (item #15, 2026-09-15) -->
+    <string name="order_detail_showing_cached">Showing last saved details — may be outdated. Reconnecting…</string>
     <string name="order_detail_no_phone">Phone number not available</string>
     <string name="order_detail_no_location">Location not available</string>
     <string name="order_detail_house_format">House/Flat: %1$s</string>
@@ -346,8 +366,28 @@
     <string name="account_title">Account</string>
     <string name="account_profile_load_failed">Couldn\'t load your profile \u2014 pull down to retry</string>
     <string name="account_documents_row_label">Documents</string>
+
+    <!-- PENDING_FEATURES_PRIORITY_2026-09-12.md item #5 — Support Ticket
+         System, Rider entry point (backend + Android, this session) -->
+    <string name="account_row_support">Help &amp; Support</string>
+    <string name="support_tickets_title">My Tickets</string>
+    <string name="support_tickets_empty">You haven\'t raised any tickets yet</string>
+    <string name="support_raise_ticket_title">Raise a Ticket</string>
+    <string name="support_category_hint">Category</string>
+    <string name="support_order_id_hint">Order number (optional)</string>
+    <string name="support_subject_hint">Subject (optional)</string>
+    <string name="support_description_hint">Describe the issue</string>
+    <string name="support_submit_ticket">Submit Ticket</string>
+    <string name="support_reply_hint">Type a message</string>
+    <string name="support_send_reply">Send reply</string>
+    <string name="ticket_status_open">Open</string>
+    <string name="ticket_status_in_progress">In Progress</string>
+    <string name="ticket_status_resolved">Resolved</string>
+    <string name="ticket_status_closed">Closed</string>
     <string name="account_service_area_label">Service area</string>
     <string name="account_vehicle_label">Vehicle</string>
     <string name="account_member_since_format">Rider since %1$s</string>
     <string name="account_not_set">Not set</string>
+    <string name="broadcast_close">Close</string>
+    <string name="broadcast_learn_more">Learn more</string>
 </resources>

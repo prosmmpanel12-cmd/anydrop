@@ -197,36 +197,15 @@
                     android:textSize="12sp"
                     android:textColor="@color/text_secondary" />
 
-                <LinearLayout
+                <TextView
+                    android:id="@+id/pickupOtpValueText"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:orientation="horizontal"
-                    android:gravity="center_vertical"
-                    android:layout_marginTop="8dp">
-
-                    <TextView
-                        android:id="@+id/pickupOtpValueText"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:textSize="28sp"
-                        android:textStyle="bold"
-                        android:letterSpacing="0.2"
-                        android:textColor="@color/anydrop_primary" />
-
-                    <TextView
-                        android:id="@+id/btnResendPickupOtp"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="@string/btn_resend_pickup_otp"
-                        android:textColor="@color/info_fg"
-                        android:textSize="13sp"
-                        android:textStyle="bold"
-                        android:clickable="true"
-                        android:focusable="true"
-                        android:background="?attr/selectableItemBackgroundBorderless"
-                        android:padding="4dp" />
-                </LinearLayout>
+                    android:layout_marginTop="8dp"
+                    android:textSize="28sp"
+                    android:textStyle="bold"
+                    android:letterSpacing="0.2"
+                    android:textColor="@color/anydrop_primary" />
             </LinearLayout>
 
             <!-- Reject reason (shown only when rejecting) -->

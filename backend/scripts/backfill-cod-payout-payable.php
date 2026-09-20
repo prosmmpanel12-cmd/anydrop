@@ -35,12 +35,37 @@
  * restaurant so the app owner can see exactly what changed.
  *
  * Usage: php scripts/backfill-cod-payout-payable.php [--dry-run]
+ *
+ * Can also be opened in a browser (e.g. on KSWEB where a terminal isn't
+ * always handy) — add ?dry_run=1 to the URL for a dry run, or
+ * ?confirm=1 to actually write. Hitting the bare URL with neither
+ * param just prints instructions and does nothing, since this writes
+ * real ledger entries and should never fire by accident.
  */
 
 require_once __DIR__ . '/../config/database.php';
 require_once __DIR__ . '/../lib/ledger.php';
 
-$dryRun = in_array('--dry-run', $argv, true);
+$isCli = PHP_SAPI === 'cli';
+
+if (!$isCli) {
+    header('Content-Type: text/plain; charset=utf-8');
+}
+
+if ($isCli) {
+    $dryRun = in_array('--dry-run', $argv ?? [], true);
+} else {
+    // Browser access: require an explicit param either way so a plain
+    // page load (e.g. someone just testing the URL) never triggers a
+    // live write by accident.
+    $dryRun = isset($_GET['dry_run']);
+    $confirmed = isset($_GET['confirm']);
+    if (!$dryRun && !$confirmed) {
+        echo "This is a one-time backfill script. It does not run on a bare page load.\n\n"
+            . "Add ?dry_run=1 to preview what it would do, or ?confirm=1 to run it for real.\n";
+        exit;
+    }
+}
 
 $db = Database::get();
 

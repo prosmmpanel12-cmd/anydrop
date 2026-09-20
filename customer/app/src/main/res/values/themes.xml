@@ -37,4 +37,24 @@
         <item name="android:textColorHint">@color/text_secondary</item>
         <item name="cursorColor">@color/anydrop_primary</item>
     </style>
+
+    <!-- PENDING_FEATURES_PRIORITY_2026-09-12.md item #5 — category
+         dropdown on the "Raise a Ticket" screen. Same visual tokens as
+         Widget.Anydrop.TextInputLayout above, just built on Material3's
+         ExposedDropdownMenu box variant (adds the dropdown arrow end
+         icon) instead of the plain OutlinedBox parent, since a
+         free-text field isn't right for a fixed server-side ENUM. -->
+    <style name="Widget.Anydrop.TextInputLayout.ExposedDropdownMenu" parent="Widget.Material3.TextInputLayout.OutlinedBox.ExposedDropdownMenu">
+        <item name="boxCornerRadiusTopStart">16dp</item>
+        <item name="boxCornerRadiusTopEnd">16dp</item>
+        <item name="boxCornerRadiusBottomStart">16dp</item>
+        <item name="boxCornerRadiusBottomEnd">16dp</item>
+        <item name="boxStrokeWidth">1.5dp</item>
+        <item name="boxStrokeWidthFocused">2.5dp</item>
+        <item name="boxBackgroundColor">@color/anydrop_input_fill</item>
+        <item name="boxStrokeColor">@color/anydrop_input_stroke</item>
+        <item name="hintTextColor">@color/anydrop_input_stroke</item>
+        <item name="android:textColorHint">@color/text_secondary</item>
+        <item name="cursorColor">@color/anydrop_primary</item>
+    </style>
 </resources>

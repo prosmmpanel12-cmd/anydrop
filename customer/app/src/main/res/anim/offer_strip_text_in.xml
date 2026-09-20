@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Item #22 follow-up (2026-09-19) — OfferStripCarouselView's "next
+    offer" transition. Same interpolator/duration shape as
+    splash_text_in.xml, just a shorter travel distance (10dp, not
+    24dp) — this is a one-line ticker inside a 16dp-tall strip row, not
+    a full splash-screen headline, so a 24dp slide would overshoot the
+    row's own height.
+-->
+<set xmlns:android="http://schemas.android.com/apk/res/android"
+    android:interpolator="@android:anim/decelerate_interpolator">
+    <translate
+        android:fromYDelta="10dp"
+        android:toYDelta="0dp"
+        android:duration="280"
+        android:fillAfter="true" />
+    <alpha
+        android:fromAlpha="0"
+        android:toAlpha="1"
+        android:duration="280"
+        android:fillAfter="true" />
+</set>

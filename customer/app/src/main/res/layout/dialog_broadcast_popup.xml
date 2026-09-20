@@ -1,0 +1,111 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    PENDING_FEATURES_PRIORITY_2026-09-12.md item #6 — in-app broadcast
+    popup. Two close-button views (btnClose over the image,
+    btnCloseNoImage in the text-only header row) rather than one view
+    re-parented at runtime — BroadcastPopupDialog toggles their
+    visibility opposite to the image's, keeping this a static layout
+    with no view-moving code. Known minor cosmetic gap: the banner
+    image's top corners are square, not clipped to the outer card's
+    rounded corners (no custom outline-clipping added for this v1) —
+    a small visual imperfection, not a functional one, flagged rather
+    than silently accepted.
+-->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:background="@drawable/bg_card_rounded">
+
+    <FrameLayout
+        android:id="@+id/imageContainer"
+        android:layout_width="match_parent"
+        android:layout_height="180dp"
+        android:visibility="gone"
+        tools:visibility="visible">
+
+        <ImageView
+            android:id="@+id/popupImage"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:scaleType="centerCrop"
+            android:contentDescription="@null"
+            tools:src="@drawable/ic_offer_tag"
+            tools:background="@color/anydrop_primary_container" />
+
+        <ImageView
+            android:id="@+id/btnClose"
+            android:layout_width="28dp"
+            android:layout_height="28dp"
+            android:layout_gravity="top|end"
+            android:layout_margin="10dp"
+            android:padding="5dp"
+            android:background="@drawable/bg_bookmark_circle"
+            android:src="@drawable/ic_close"
+            app:tint="@color/text_primary"
+            android:contentDescription="@string/broadcast_close" />
+
+    </FrameLayout>
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:padding="20dp">
+
+        <LinearLayout
+            android:id="@+id/noImageHeaderRow"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:visibility="visible">
+
+            <View
+                android:layout_width="0dp"
+                android:layout_height="0dp"
+                android:layout_weight="1" />
+
+            <ImageView
+                android:id="@+id/btnCloseNoImage"
+                android:layout_width="24dp"
+                android:layout_height="24dp"
+                android:src="@drawable/ic_close"
+                app:tint="@color/text_secondary"
+                android:contentDescription="@string/broadcast_close" />
+
+        </LinearLayout>
+
+        <TextView
+            android:id="@+id/popupTitle"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:textSize="18sp"
+            android:textStyle="bold"
+            android:textColor="@color/text_primary"
+            tools:text="Weekend Special — 20% off!" />
+
+        <TextView
+            android:id="@+id/popupBody"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:textSize="14sp"
+            android:textColor="@color/text_secondary"
+            tools:text="Order anything above ₹299 this weekend and get a flat 20% discount." />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnLearnMore"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="20dp"
+            android:paddingVertical="12dp"
+            android:text="@string/broadcast_learn_more"
+            android:textAllCaps="false"
+            app:backgroundTint="@color/anydrop_primary" />
+
+    </LinearLayout>
+
+</LinearLayout>

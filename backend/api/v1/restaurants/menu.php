@@ -72,15 +72,13 @@ $tagStmt = $db->prepare(
 $tagStmt->execute(['rid' => $restaurantId]);
 $restaurantTags = $tagStmt->fetchAll();
 
-// features.md §6 — offer strip ("3 offers ⌄"). See
-// 14_migration_restaurant_offers_and_tags.sql; empty array (not an error)
-// for a restaurant with none seeded yet, same as tags above.
-$offerStmt = $db->prepare(
-    'SELECT id, title, description FROM restaurant_offers
-     WHERE restaurant_id = :rid AND is_active = 1 ORDER BY sort_order ASC, id ASC'
-);
-$offerStmt->execute(['rid' => $restaurantId]);
-$restaurantOffers = $offerStmt->fetchAll();
+// features.md §6 — offer strip ("3 offers ⌄"). Built from real,
+// restaurant-created promo_offers (item #22 follow-up, 2026-09-19) —
+// see get_offer_strip_for_restaurant()'s own kdoc in lib/offers.php.
+// Previously read from `restaurant_offers`, a bare table only a demo
+// cron ever wrote fake placeholder text into (retired the same day);
+// that table/query is no longer used anywhere in this file.
+$restaurantOffers = get_offer_strip_for_restaurant($db, $restaurantId, (int) $owner['owner_id']);
 
 // Same distance_km / estimated_delivery_minutes calc as restaurants/list.php
 // (haversine + the same 15-plus-4-per-km placeholder ETA formula — no real
@@ -160,6 +158,14 @@ foreach ($items as $item) {
         'is_spicy' => (bool) ($item['is_spicy'] ?? false),
         'is_kids_choice' => (bool) ($item['is_kids_choice'] ?? false),
         'prep_time_minutes' => (int) $item['prep_time_minutes'],
+        // migration 94, item #17 — display-only unit label (e.g. "500g",
+        // "1 plate") for a restaurant selling by weight/portion rather
+        // than per-piece. Never affects price/cart math — see
+        // lib/orders.php's price_cart() kdoc. unit_type defaults to
+        // 'piece' at the schema level for every item, including ones
+        // created before this existed, so this key is never null/absent.
+        'unit_type' => $item['unit_type'],
+        'unit_quantity' => $item['unit_quantity'] ?? null,
         'is_saved' => isset($savedItems[(int) $item['id']]),
         // Offers Engine badge (app owner feedback, 2026-08-24) — null
         // when no item/category/restaurant offer currently applies to
@@ -291,11 +297,11 @@ respond_ok([
         // should just hide "Schedule for later" entirely.
         'opening_time' => $restaurant['opening_time'],
         'closing_time' => $restaurant['closing_time'],
-        'offers' => array_map(fn($o) => [
-            'id' => (int) $o['id'],
-            'title' => $o['title'],
-            'description' => $o['description'],
-        ], $restaurantOffers),
+        // Already {id, title, description}-shaped by
+        // get_offer_strip_for_restaurant() above — no remap needed
+        // (the old restaurant_offers-backed code needed one to cast
+        // the raw DB row's id to int; the new function already casts).
+        'offers' => $restaurantOffers,
     ],
     'categories' => $result,
 ]);

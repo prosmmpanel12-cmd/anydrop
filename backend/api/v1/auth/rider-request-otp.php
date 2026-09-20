@@ -36,7 +36,17 @@ if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
 
 $db = Database::get();
 
-$otpLength = (int) get_setting('otp_length', 6);
+// Uses its OWN setting key ('login_otp_length'), deliberately NOT the
+// shared 'otp_length' key that orders/create.php (pickup OTP) reads.
+// Root cause (2026-09-12): migration 85 seeds 'otp_length' = 4 into a
+// SINGLE app_settings row this file was also reading (fallback 6) —
+// if that migration ran, this endpoint would silently start sending
+// 4-digit OTPs, breaking OtpVerifyActivity's hardcoded six digit boxes
+// (otpDigit1..otpDigit6, blocks submit below 6) and the bank-details
+// OTP dialog (`inputBankOtp` maxLength="6"). Splitting the key removes
+// the collision. See migration 87 and PENDING_FEATURES_PRIORITY item
+// #1 / recall.md for the full writeup.
+$otpLength = (int) get_setting('login_otp_length', 6);
 $expiryMinutes = (int) get_setting('otp_expiry_minutes', 10);
 $cooldownSeconds = (int) get_setting('otp_request_cooldown_seconds', 60);
 

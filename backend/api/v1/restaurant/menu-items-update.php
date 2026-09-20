@@ -4,8 +4,23 @@
  * Auth: Restaurant token (must own the item)
  * Request: any subset of { category_id, name, description, price, is_veg,
  *                           is_available, prep_time_minutes, image_url,
- *                           available_from, available_until }
+ *                           unit_type, unit_quantity,
+ *                           available_from, available_until,
+ *                           is_bestseller, is_spicy, is_kids_choice,
+ *                           discount_percent }
  * Response: { "item": {...} }
+ *
+ * is_bestseller/is_spicy/is_kids_choice/discount_percent (2026-09-19,
+ * item #22) — restaurant-settable now, same null-means-untouched
+ * convention as every other field on this endpoint (no separate
+ * "clear" semantics needed — a switch/field simply isn't sent if a
+ * client wants to leave it alone). discount_percent is clamped 0-90
+ * rather than validated as a hard error, same reasoning as
+ * menu-items-create.php's own kdoc. This was previously the only thing
+ * `crons/auto-update-bestseller-discount.php` wrote to these 4 columns,
+ * as a random demo placeholder — that cron's per-item steps were
+ * retired the same day this shipped, so these columns are now
+ * exclusively restaurant-controlled.
  *
  * Partial update, same pattern as categories-update.php. Doubles as the
  * out-of-stock quick-toggle switch's write path (MenuFragment.
@@ -25,6 +40,13 @@
  * previously-set time window back off. `null` sent from the client
  * (rather than "") is treated as "field not touched," same convention
  * every other field on this endpoint already uses.
+ *
+ * unit_type/unit_quantity (2026-09-15, migration 94, item #17) —
+ * display-only (see menu-items-create.php's kdoc). unit_type: an
+ * unrecognized value is silently ignored (field left unchanged) rather
+ * than erroring, same "cosmetic, don't block the save" stance as create.
+ * unit_quantity: same empty-string-clears / null-means-untouched
+ * convention as available_from/available_until above.
  */
 
 require_once __DIR__ . '/../../../config/database.php';
@@ -102,6 +124,20 @@ if (array_key_exists('prep_time_minutes', $body) && $body['prep_time_minutes'] !
     $fields[] = 'prep_time_minutes = :prep_time_minutes';
     $params['prep_time_minutes'] = (int) $body['prep_time_minutes'];
 }
+if (array_key_exists('unit_type', $body) && $body['unit_type'] !== null) {
+    $validUnitTypes = ['piece', 'plate', 'bowl', 'dozen', 'gram', 'kg', 'ml', 'litre'];
+    if (in_array($body['unit_type'], $validUnitTypes, true)) {
+        $fields[] = 'unit_type = :unit_type';
+        $params['unit_type'] = (string) $body['unit_type'];
+    }
+    // Unrecognized value: silently skipped, field left unchanged — same
+    // "cosmetic, don't error the save" stance as menu-items-create.php.
+}
+if (array_key_exists('unit_quantity', $body)) {
+    $fields[] = 'unit_quantity = :unit_quantity';
+    $params['unit_quantity'] = $body['unit_quantity'] !== '' && $body['unit_quantity'] !== null
+        ? mb_substr(trim((string) $body['unit_quantity']), 0, 20) : null;
+}
 if (array_key_exists('available_from', $body)) {
     $fields[] = 'available_from = :available_from';
     $params['available_from'] = $body['available_from'] !== '' && $body['available_from'] !== null
@@ -111,6 +147,22 @@ if (array_key_exists('available_until', $body)) {
     $fields[] = 'available_until = :available_until';
     $params['available_until'] = $body['available_until'] !== '' && $body['available_until'] !== null
         ? (string) $body['available_until'] : null;
+}
+if (array_key_exists('is_bestseller', $body) && $body['is_bestseller'] !== null) {
+    $fields[] = 'is_bestseller = :is_bestseller';
+    $params['is_bestseller'] = $body['is_bestseller'] ? 1 : 0;
+}
+if (array_key_exists('is_spicy', $body) && $body['is_spicy'] !== null) {
+    $fields[] = 'is_spicy = :is_spicy';
+    $params['is_spicy'] = $body['is_spicy'] ? 1 : 0;
+}
+if (array_key_exists('is_kids_choice', $body) && $body['is_kids_choice'] !== null) {
+    $fields[] = 'is_kids_choice = :is_kids_choice';
+    $params['is_kids_choice'] = $body['is_kids_choice'] ? 1 : 0;
+}
+if (array_key_exists('discount_percent', $body) && $body['discount_percent'] !== null) {
+    $fields[] = 'discount_percent = :discount_percent';
+    $params['discount_percent'] = max(0, min(90, (float) $body['discount_percent']));
 }
 if (array_key_exists('image_url', $body) && $body['image_url'] !== null) {
     // Same null-skip convention as every other field on this endpoint.
@@ -153,7 +205,11 @@ respond_ok([
         'is_available' => (bool) $row['is_available'],
         'is_recommended' => (bool) $row['is_recommended'],
         'is_bestseller' => (bool) $row['is_bestseller'],
+        'is_spicy' => (bool) $row['is_spicy'],
+        'is_kids_choice' => (bool) $row['is_kids_choice'],
         'prep_time_minutes' => (int) $row['prep_time_minutes'],
+        'unit_type' => $row['unit_type'],
+        'unit_quantity' => $row['unit_quantity'],
         'available_from' => $row['available_from'],
         'available_until' => $row['available_until'],
         'tags' => get_menu_item_tags($itemId),

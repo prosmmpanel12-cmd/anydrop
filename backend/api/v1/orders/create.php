@@ -62,7 +62,7 @@ if ($idempotencyKey === '') {
 
 // recall.md item 26 §D — Wallet checkout integration. 'wallet' joins
 // 'upi'/'cod' as a full payment method (orders.payment_method ENUM
-// already widened in migration 43); no split/partial-wallet model,
+// already widened in migration 43b); no split/partial-wallet model,
 // same "whole order or refused" constraint lib/wallet.php's
 // debit_wallet_for_order() already documents.
 if (!in_array($paymentMethod, ['upi', 'cod', 'wallet'], true)) {
@@ -203,7 +203,7 @@ if ($paymentMethod === 'cod') {
 // read inside the transaction below, which is what actually prevents
 // two concurrent wallet orders from both passing this cheap check
 // against the same stale balance and then both succeeding. No partial-
-// wallet model (migration 43's header) — a balance that doesn't cover
+// wallet model (migration 43b's header) — a balance that doesn't cover
 // the whole grand_total fails outright rather than falling back to
 // another method silently.
 if ($paymentMethod === 'wallet') {
@@ -297,14 +297,17 @@ try {
     $orderId = (int) $db->lastInsertId();
 
     $insertItem = $db->prepare(
-        'INSERT INTO order_items (order_id, menu_item_id, item_name_snapshot, variant_name, quantity, unit_price, addons_json, special_instructions, subtotal, commission_percent, commission_amount)
-         VALUES (:oid, :mid, :name, :variant, :qty, :price, :addons, :instructions, :subtotal, :commission_percent, :commission_amount)'
+        'INSERT INTO order_items (order_id, menu_item_id, item_name_snapshot, unit_type, unit_quantity, variant_name, quantity, unit_price, addons_json, special_instructions, subtotal, commission_percent, commission_amount)
+         VALUES (:oid, :mid, :name, :unit_type, :unit_quantity, :variant, :qty, :price, :addons, :instructions, :subtotal, :commission_percent, :commission_amount)'
     );
     foreach ($priced['line_items'] as $line) {
         $insertItem->execute([
             'oid' => $orderId,
             'mid' => $line['menu_item_id'],
             'name' => $line['item_name_snapshot'],
+            // migration 94, item #17 — see price_cart()'s kdoc.
+            'unit_type' => $line['unit_type'] ?? null,
+            'unit_quantity' => $line['unit_quantity'] ?? null,
             'variant' => $line['variant_name'],
             'qty' => $line['quantity'],
             'price' => $line['unit_price'],

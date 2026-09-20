@@ -5,16 +5,36 @@
  * Request: { "category_id": int, "name": "...", "price": number,
  *            "description"?: string, "is_veg"?: bool,
  *            "prep_time_minutes"?: int,
- *            "available_from"?: "HH:MM", "available_until"?: "HH:MM" }
+ *            "unit_type"?: "piece"|"plate"|"bowl"|"dozen"|"gram"|"kg"|"ml"|"litre",
+ *            "unit_quantity"?: string,
+ *            "available_from"?: "HH:MM", "available_until"?: "HH:MM",
+ *            "is_bestseller"?: bool, "is_spicy"?: bool,
+ *            "is_kids_choice"?: bool, "discount_percent"?: number }
  * Response: { "item": {...} }
+ *
+ * unit_type/unit_quantity (2026-09-15, migration 94, item #17) —
+ * DISPLAY-ONLY. unit_type defaults to 'piece' (the schema default,
+ * matching every item created before this existed) if omitted or
+ * unrecognized — never respond_error for a bad value here, since this
+ * is cosmetic, not something worth blocking item creation over.
+ * unit_quantity is a free-text label ("500", "1", "2 pcs") shown
+ * alongside unit_type's fixed word — see lib/orders.php's price_cart()
+ * kdoc for why this never touches pricing math.
  *
  * category_id must belong to the calling restaurant — checked explicitly
  * rather than trusted, same defense-in-depth as orders-status.php's
  * restaurant_id ownership check on orders.
- * discount_percent/is_recommended/is_bestseller aren't settable here —
- * MenuItemCreateBody doesn't expose them (no UI for them yet per
- * MenuFragment's dialog); they default to their schema defaults (0/0/0)
- * and stay restaurant-app-invisible until that UI exists.
+ *
+ * is_bestseller/is_spicy/is_kids_choice/discount_percent (2026-09-19,
+ * item #22) — now restaurant-settable at creation, same as any other
+ * optional field here; all 4 default to their schema defaults (0/0/0/0.0)
+ * when omitted, matching every item created before this existed.
+ * discount_percent is clamped to 0-90 (same range
+ * auto-update-bestseller-discount.php's now-retired demo logic used),
+ * not validated as a hard error, since an out-of-range value is a client
+ * bug worth silently correcting rather than blocking item creation over.
+ * `is_recommended` still has no restaurant-facing control — left as a
+ * schema-default-only field, no UI or product decision for it exists yet.
  *
  * available_from/available_until (today.md §1, migration 62): optional
  * daily recurring time window (e.g. a breakfast item, 07:00-11:00).
@@ -70,11 +90,32 @@ $imageUrl = isset($body['image_url']) && $body['image_url'] !== '' ? (string) $b
 // "always available" anyway, but storing null is the honest value.
 $availableFrom = isset($body['available_from']) && $body['available_from'] !== '' ? (string) $body['available_from'] : null;
 $availableUntil = isset($body['available_until']) && $body['available_until'] !== '' ? (string) $body['available_until'] : null;
+// unit_type/unit_quantity (migration 94, item #17) — display-only, never
+// read by price_cart(). Unrecognized/omitted unit_type silently falls
+// back to the schema default ('piece') rather than erroring — cosmetic
+// field, not worth blocking item creation for a bad enum value.
+$validUnitTypes = ['piece', 'plate', 'bowl', 'dozen', 'gram', 'kg', 'ml', 'litre'];
+$unitType = isset($body['unit_type']) && in_array($body['unit_type'], $validUnitTypes, true)
+    ? (string) $body['unit_type']
+    : 'piece';
+$unitQuantity = isset($body['unit_quantity']) && trim((string) $body['unit_quantity']) !== ''
+    ? mb_substr(trim((string) $body['unit_quantity']), 0, 20)
+    : null;
 // tags: food_category slugs (e.g. ["pizza", "onion", "capsicum"]) — same
 // mechanism the Customer app's Home category chips already read from
 // (menu_item_categories, see lib/menu_item_tags.php). Optional; unknown
 // slugs are silently dropped rather than erroring.
 $tags = isset($body['tags']) && is_array($body['tags']) ? array_map('strval', $body['tags']) : [];
+// item #22 (2026-09-19) — restaurant-settable bestseller/spicy/
+// kids-choice/discount. Same array_key_exists-then-cast pattern as
+// is_veg above; discount_percent clamped 0-90 rather than validated as
+// a hard error, matching the retired demo cron's own clamp range.
+$isBestseller = array_key_exists('is_bestseller', $body) ? (bool) $body['is_bestseller'] : false;
+$isSpicy = array_key_exists('is_spicy', $body) ? (bool) $body['is_spicy'] : false;
+$isKidsChoice = array_key_exists('is_kids_choice', $body) ? (bool) $body['is_kids_choice'] : false;
+$discountPercent = array_key_exists('discount_percent', $body) && $body['discount_percent'] !== null
+    ? max(0, min(90, (float) $body['discount_percent']))
+    : 0.0;
 
 if ($name === '' || $price <= 0) {
     respond_error('validation_error', 422, ['fields' => ['name', 'price']]);
@@ -91,12 +132,14 @@ if (!$catStmt->fetch()) {
 $insert = $db->prepare(
     'INSERT INTO menu_items
         (restaurant_id, category_id, name, description, price, discount_percent,
-         is_veg, image_url, is_available, is_recommended, is_bestseller, prep_time_minutes,
-         available_from, available_until)
+         is_veg, image_url, is_available, is_recommended, is_bestseller, is_spicy,
+         is_kids_choice, prep_time_minutes,
+         unit_type, unit_quantity, available_from, available_until)
      VALUES
-        (:rid, :cid, :name, :description, :price, 0,
-         :is_veg, :image_url, 1, 0, 0, :prep_time_minutes,
-         :available_from, :available_until)'
+        (:rid, :cid, :name, :description, :price, :discount_percent,
+         :is_veg, :image_url, 1, 0, :is_bestseller, :is_spicy,
+         :is_kids_choice, :prep_time_minutes,
+         :unit_type, :unit_quantity, :available_from, :available_until)'
 );
 $insert->execute([
     'rid' => $restaurantId,
@@ -104,9 +147,15 @@ $insert->execute([
     'name' => $name,
     'description' => $description,
     'price' => $price,
+    'discount_percent' => $discountPercent,
     'is_veg' => $isVeg ? 1 : 0,
     'image_url' => $imageUrl,
+    'is_bestseller' => $isBestseller ? 1 : 0,
+    'is_spicy' => $isSpicy ? 1 : 0,
+    'is_kids_choice' => $isKidsChoice ? 1 : 0,
     'prep_time_minutes' => $prepTimeMinutes,
+    'unit_type' => $unitType,
+    'unit_quantity' => $unitQuantity,
     'available_from' => $availableFrom,
     'available_until' => $availableUntil,
 ]);
@@ -123,13 +172,17 @@ respond_ok([
         'name' => $name,
         'description' => $description,
         'price' => $price,
-        'discount_percent' => 0.0,
+        'discount_percent' => $discountPercent,
         'is_veg' => $isVeg,
         'image_url' => $imageUrl,
         'is_available' => true,
         'is_recommended' => false,
-        'is_bestseller' => false,
+        'is_bestseller' => $isBestseller,
+        'is_spicy' => $isSpicy,
+        'is_kids_choice' => $isKidsChoice,
         'prep_time_minutes' => $prepTimeMinutes,
+        'unit_type' => $unitType,
+        'unit_quantity' => $unitQuantity,
         'available_from' => $availableFrom,
         'available_until' => $availableUntil,
         'tags' => get_menu_item_tags($newId),

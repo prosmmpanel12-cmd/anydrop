@@ -15,6 +15,7 @@ import com.anydrop.food.network.OfferBrowseItem
 import com.anydrop.food.network.OfferBrowseRestaurant
 import com.anydrop.food.network.OffersBrowseResult
 import com.anydrop.food.network.toMenuItem
+import com.anydrop.food.util.UnitLabelFormatter
 import com.anydrop.food.ui.common.CartAddHelper
 import com.anydrop.food.ui.common.QtyStepperTransition
 
@@ -119,7 +120,7 @@ class OfferBrowseAdapter(
         RecyclerView.ViewHolder(binding.root) {
         fun bind(restaurant: OfferBrowseRestaurant, item: OfferBrowseItem) {
             binding.dishName.text = item.name
-            binding.dishPrice.text = "₹${item.price.toInt()}"
+            binding.dishPrice.text = UnitLabelFormatter.formatPriceWithUnit(item.price, item.unitType, item.unitQuantity)
             binding.dishVegDot.setBackgroundResource(
                 if (item.isVeg) R.drawable.dot_veg_fill else R.drawable.dot_nonveg_fill
             )

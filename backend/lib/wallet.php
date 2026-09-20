@@ -1,7 +1,7 @@
 <?php
 /**
  * Anydrop — Customer Wallet (recall.md item 26, section 18; doc 19
- * §3/§12). Migration 43.
+ * §3/§12). Migration 43b.
  *
  * Same "one function everyone calls" shape as lib/ledger.php and
  * lib/refunds.php — every wallet balance change goes through this
@@ -23,7 +23,7 @@
  * documents for coupon usage, same shape here.
  *
  * SPLIT-PAYMENT NOTE: v1 has no partial-wallet-plus-UPI model — see
- * migration 43's header. debit_wallet_for_order() either covers a
+ * migration 43b's header. debit_wallet_for_order() either covers a
  * whole order or refuses (insufficient balance); it never debits a
  * partial amount.
  *

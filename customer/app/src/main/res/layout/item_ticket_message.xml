@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    PENDING_FEATURES_PRIORITY_2026-09-12.md item #5 — one message row
+    in SupportTicketDetailActivity's thread. Deliberately not a
+    left/right chat-bubble layout (that would need per-sender-type
+    alignment logic and two view types) — a plain sender-label + text
+    card, ordered chronologically same as admin/support.php's own
+    thread view, keeps this v1 simple. Revisit if the app owner wants
+    a true chat look later.
+-->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:background="@color/surface"
+    android:padding="14dp"
+    android:layout_marginTop="10dp">
+
+    <TextView
+        android:id="@+id/senderLabel"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:textSize="12sp"
+        android:textStyle="bold"
+        android:textColor="@color/anydrop_primary"
+        tools:text="Support Team" />
+
+    <TextView
+        android:id="@+id/messageText"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:textSize="14sp"
+        android:textColor="@color/text_primary"
+        tools:text="We've checked your order and issued a refund to your wallet." />
+
+    <TextView
+        android:id="@+id/messageDate"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="6dp"
+        android:textSize="11sp"
+        android:textColor="@color/text_secondary"
+        tools:text="12 Sep, 8:42 PM" />
+
+</LinearLayout>

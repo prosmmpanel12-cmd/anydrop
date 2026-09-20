@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Item #20 — stroke color for the menu screen's category tab chips.
+     Checked = brand primary (same as chip_border_selected); unchecked =
+     the neutral unselected border, so only the active chip reads as
+     "on". Previously every chip used anydrop_primary as its stroke,
+     which made all of them look equally highlighted. -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:color="@color/chip_border_selected" android:state_checked="true" />
+    <item android:color="@color/chip_border_unselected" />
+</selector>

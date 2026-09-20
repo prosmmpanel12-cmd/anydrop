@@ -1,20 +1,40 @@
 # Anydrop — Security Hardening Roadmap
 
-**Status:** Not started. This is a planning doc only — none of this is implemented
-yet. Build the app functionally first (all phases), then come back here and
-implement these in the priority order below.
+**Status (updated 2026-09-12):** No longer "not started" — the
+lower-effort/self-contained pieces from this doc have been picked off
+during this session's security-audit pass, in order of what a "continue"
+naturally allowed without a separate scoping conversation:
 
-**Why this exists:** Google Maps API key (and later, other backend secrets)
-live inside the Android APK, which anyone can decompile. This doc covers how
-to make key leaks harmless and how to stop people from capturing/replaying
-API traffic against our backend.
+- ✅ Admin login rate limiting (`lib/admin_login_throttle.php`) — done, prior session.
+- ✅ UTR-submit / OTP-request endpoints — audited this session, already
+  well-protected (attempt caps, format checks, cooldowns) before any of
+  this doc existed. No build needed.
+- ✅ Rider location fraud controls (impossible-speed / coordinate-jump
+  detection) — migration 89, this session. Not listed as its own numbered
+  item below since it's Deep Plan §26's scope, not this doc's, but noted
+  here since it's also a fraud/abuse control.
+- 🟡 **§8 Server-side rate limiting — partially done.** General rate
+  limiting on public browse endpoints (search, restaurant listings) built
+  this session — migration 90, `lib/rate_limit_public.php`. Per-endpoint
+  fine-tuning of individual sensitive endpoints beyond search/listings is
+  still open if a specific one turns out to need its own limit.
+
+**Everything else below (§1–§3, §6, §7) is explicitly deferred — app
+owner's call 2026-09-12: "last mai karenge, jab maps ki keys mil jayegi"
+(do these last, once the real Maps keys are in hand).** §1 is the literal
+blocker (it needs the real key to exist before there's anything to
+restrict), and §2/§3/§6/§7 were each independently scoped as needing their
+own dedicated conversation rather than a quick follow-on — grouping them
+under the same "wait for the Maps key" milestone rather than trickling
+them in one at a time. Revisit this whole block together once that key
+exists.
 
 ---
 
 ## 1. Google Maps API key restrictions (Google Cloud Console)
+**Status: 🔴 Blocked — waiting on the real Maps key. Do this first once it
+exists (everything else in this doc can follow after).**
 
-Do this the moment the real Maps key is generated (currently a placeholder
-in `customer/app/src/main/res/values/strings.xml` → `google_maps_key`).
 
 - **Application restriction:** Android apps only.
   - Package name: `com.anydrop.food`
@@ -35,6 +55,9 @@ casual key-copying, which is the overwhelmingly common case.
 ---
 
 ## 2. SSL Certificate Pinning (customer + restaurant apps)
+**Status: 🔴 Deferred — grouped with §1's "do it once the Maps key milestone
+is hit" batch (2026-09-12). 3 separate Android apps, needs real
+certs/config — its own scoping conversation when picked up.**
 
 **Why:** Without this, anyone can install a proxy tool (Charles Proxy,
 mitmproxy) with a fake root CA on their own phone and read/modify every
@@ -67,6 +90,10 @@ OkHttpClient.Builder()
 ---
 
 ## 3. HMAC request signing (our own backend endpoints)
+**Status: 🔴 Deferred — grouped with §1's batch (2026-09-12). A real
+protocol decision (key management, header format, client-side signing
+library) needed before any code — its own scoping conversation when
+picked up.**
 
 **Why:** Even with HTTPS, someone who captures one valid request (their own
 traffic, via a rooted device + Frida, etc.) can replay it forever, or you
@@ -144,6 +171,9 @@ signing already in place.
 ---
 
 ## 6. Play Integrity API
+**Status: 🔴 Deferred — grouped with §1's batch (2026-09-12). Also
+independently blocked on its own prerequisite below (Play Console account +
+internal testing release) regardless of the Maps-key timing.**
 
 **Why:** Confirms a request came from our genuine, unmodified app, freshly
 installed from Play Store, on a non-rooted device — cryptographically
@@ -166,6 +196,8 @@ an internal testing release — it can't be wired up before that.
 ---
 
 ## 7. Root / debugger / emulator detection (app-side, defense in depth)
+**Status: 🔴 Deferred — grouped with §1's batch (2026-09-12). Android-side,
+unverifiable without a real device/build anyway.**
 
 Cheap, free, no library required. On app start, check for:
 - `Debug.isDebuggerConnected()`
@@ -181,28 +213,46 @@ checks) rather than being a hard block on its own.
 ---
 
 ## 8. Server-side rate limiting
+**Status: 🟡 Partially done (2026-09-12).** OTP-request/UTR-submit
+endpoints were already covered by their own attempt caps/cooldowns before
+this doc existed (audited, not rebuilt). General limiting on public browse
+endpoints (search, restaurant listings) is now built:
+`backend/sql/90_migration_public_rate_limit_buckets.sql` +
+`backend/lib/rate_limit_public.php` — fixed-window counter per
+(IP, endpoint, window), not the sliding-window-per-request-log sketched
+below (a real request log at this endpoint's volume would itself become a
+scaling liability — see that migration's own header). Wired into
+`search.php` and `restaurants/list.php`. Any other specific endpoint that
+turns out to need its own limit later can reuse the same
+`rate_limit_check_public()` with a new `$endpoint` label — no new plumbing
+needed.
 
 **Why:** The final safety net — even if every other layer is somehow
 bypassed, capping requests per device/IP/account stops bulk abuse (OTP
 spam, scraping the menu/restaurant list at scale, brute-forcing anything)
 and makes abuse visible instead of silent.
 
-Implementation: simple counter per IP (and per authenticated user once
+~~Implementation: simple counter per IP (and per authenticated user once
 logged in) with a sliding window, stored in a DB table or lightweight
-cache. Exact limits (requests/minute per endpoint) to be tuned once real
-usage patterns are visible — start conservative, loosen if it's blocking
-legitimate use.
+cache.~~ Superseded by the fixed-window bucket approach above — exact
+limits (currently 60 requests/60s per IP per endpoint) still to be tuned
+once real usage patterns are visible.
 
 ---
 
 ## Priority order for implementation day
+**Superseded 2026-09-12 for the deferred block** — app owner wants §1/§2/
+§3/§6/§7 done together as one batch once the real Maps key exists, rather
+than picked off in this original order. Kept below for reference on the
+relative ordering *within* that batch when it's picked back up:
 
 1. **SSL Certificate Pinning** — biggest single win, kills traffic capture
    outright. (Needs production domain finalized first.)
 2. **HMAC + timestamp + nonce signing** on our backend endpoints.
 3. **R8/ProGuard** on release builds — trivial to turn on, no reason to skip.
 4. **Backend-proxied Geocoding** (moves that key out of the app entirely).
-5. **Server-side rate limiting.**
+5. ~~Server-side rate limiting~~ — done (§8 above), no longer part of the
+   deferred batch.
 6. **Play Integrity API** — once Play Console account + internal testing
    release exist.
 7. **Root/debugger detection** — nice-to-have, do last.

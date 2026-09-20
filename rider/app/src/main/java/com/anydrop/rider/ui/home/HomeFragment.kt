@@ -14,6 +14,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.lifecycleScope
+import androidx.recyclerview.widget.LinearLayoutManager
 import com.anydrop.rider.R
 import com.anydrop.rider.data.TokenManager
 import com.anydrop.rider.databinding.DialogDeliveryOtpBinding
@@ -28,11 +29,14 @@ import com.anydrop.rider.network.OnlineStatusBody
 import com.anydrop.rider.network.PickupOrderBody
 import com.anydrop.rider.network.RejectOrderBody
 import com.anydrop.rider.network.parseApiError
+import com.anydrop.rider.ui.available.OrdersAvailableListActivity
 import com.anydrop.rider.ui.common.InAppNotifier
 import com.anydrop.rider.ui.main.RiderMainActivity
 import com.anydrop.rider.ui.orderdetail.RiderOrderDetailActivity
 import com.anydrop.rider.ui.pending.ApplicationStatusActivity
 import com.anydrop.rider.service.RiderOrderPollingService
+import com.anydrop.rider.util.NetworkMonitor
+import com.anydrop.rider.util.DeliveryCache
 import com.google.android.gms.location.LocationServices
 import com.google.android.gms.location.Priority
 import com.google.android.gms.tasks.CancellationTokenSource
@@ -88,6 +92,19 @@ import kotlinx.coroutines.launch
  * ongoing periodic pings are the service's job now, not this
  * fragment's, avoiding the two ever running redundantly in parallel
  * while this screen happens to be visible.
+ *
+ * PENDING_FEATURES_PRIORITY_2026-09-12.md item #7 (2026-09-13) —
+ * multi-order aware. orders-current.php now returns a list (up to
+ * `rider_max_active_orders` concurrent deliveries) instead of a single
+ * nullable order, so the old static `currentOrderCard` block is
+ * replaced by a `currentOrdersList` RecyclerView bound to
+ * `item_current_order.xml` via the new CurrentOrderAdapter. The
+ * pickup/deliver/view-detail handlers below are unchanged in shape —
+ * they already took a specific `CurrentOrder` — only the adapter's
+ * per-row callbacks now supply that order instead of a single
+ * `activeOrder` field. A "Browse Available Orders" button (visible
+ * while online) opens the new OrdersAvailableListActivity, item #7a's
+ * browse-and-pick screen.
  */
 class HomeFragment : Fragment() {
 
@@ -97,6 +114,7 @@ class HomeFragment : Fragment() {
     private lateinit var tokenManager: TokenManager
     private val api by lazy { ApiClient.create(requireContext()) }
     private val fusedLocationClient by lazy { LocationServices.getFusedLocationProviderClient(requireContext()) }
+    private lateinit var currentOrderAdapter: CurrentOrderAdapter
 
     private val locationPermissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -121,7 +139,7 @@ class HomeFragment : Fragment() {
     private var offerCountdownRunnable: Runnable? = null
     private var hasActiveOrder = false
     private var currentOffer: Offer? = null
-    private var activeOrder: CurrentOrder? = null
+    private var activeOrders: List<CurrentOrder> = emptyList()
 
     override fun onCreateView(
         inflater: LayoutInflater,
@@ -150,22 +168,27 @@ class HomeFragment : Fragment() {
             (activity as? RiderMainActivity)?.goToEarningsTab()
         }
 
-        binding.btnViewOrderDetail.setOnClickListener {
-            activeOrder?.let { order ->
+        currentOrderAdapter = CurrentOrderAdapter(
+            onViewDetail = { order ->
                 startActivity(
                     Intent(requireContext(), RiderOrderDetailActivity::class.java)
                         .putExtra(RiderOrderDetailActivity.EXTRA_ORDER_ID, order.id)
                 )
+            },
+            onMarkPickedUp = { order -> showPickupOtpDialog(order) },
+            onMarkDelivered = { order ->
+                if (order.deliveryOtpRequired) {
+                    showDeliveryOtpDialog(order)
+                } else {
+                    deliverOrder(order, otp = "")
+                }
             }
-        }
-        binding.btnMarkPickedUp.setOnClickListener { activeOrder?.let { showPickupOtpDialog(it) } }
-        binding.btnMarkDelivered.setOnClickListener {
-            val order = activeOrder ?: return@setOnClickListener
-            if (order.deliveryOtpRequired) {
-                showDeliveryOtpDialog(order)
-            } else {
-                deliverOrder(order, otp = "")
-            }
+        )
+        binding.currentOrdersList.layoutManager = LinearLayoutManager(requireContext())
+        binding.currentOrdersList.adapter = currentOrderAdapter
+
+        binding.btnBrowseAvailableOrders.setOnClickListener {
+            startActivity(Intent(requireContext(), OrdersAvailableListActivity::class.java))
         }
 
         refreshFromServer()
@@ -364,20 +387,29 @@ class HomeFragment : Fragment() {
         b.onlineSwitchProgress.visibility = if (loading) View.VISIBLE else View.GONE
     }
 
-    /** Checks current-order first (an active delivery always wins the
-     *  card), then falls back to checking for a new offer only if
-     *  there's no active delivery. Skips entirely while offline. */
+    /** Checks current-orders first (any active delivery always wins the
+     *  card list), then falls back to checking for a new offer only if
+     *  there's no active delivery at all. Skips entirely while offline.
+     *  item #7: orders-current.php now returns a list (up to
+     *  `rider_max_active_orders`), and a rider under that cap can still
+     *  be offered a new order even while holding one — see
+     *  RiderOrderPollingService's own kdoc for the matching change on
+     *  the background-offer side. */
     private fun pollDashboardState() {
         if (!::tokenManager.isInitialized) return
         if (!tokenManager.getIsOnline() && !hasActiveOrder) return
         lifecycleScope.launch {
             try {
                 val currentResponse = api.getCurrentOrder()
-                val order = if (currentResponse.isSuccessful) currentResponse.body()?.data?.order else null
-                if (order != null) {
+                val orders = if (currentResponse.isSuccessful) {
+                    currentResponse.body()?.data?.orders ?: emptyList()
+                } else {
+                    emptyList()
+                }
+                if (orders.isNotEmpty()) {
                     hasActiveOrder = true
                     clearOffer()
-                    renderCurrentOrder(order)
+                    renderCurrentOrders(orders)
                     return@launch
                 }
                 hasActiveOrder = false
@@ -400,37 +432,21 @@ class HomeFragment : Fragment() {
         }
     }
 
-    private fun renderCurrentOrder(order: CurrentOrder) {
-        activeOrder = order
+    private fun renderCurrentOrders(orders: List<CurrentOrder>) {
+        activeOrders = orders
         val b = _binding ?: return
 
         b.noActiveDeliveryCard.visibility = View.GONE
         b.offerCard.visibility = View.GONE
-        b.currentOrderCard.visibility = View.VISIBLE
-
-        b.currentOrderStatusPill.text = when (order.status) {
-            "picked_up" -> getString(R.string.status_picked_up)
-            "out_for_delivery" -> getString(R.string.status_out_for_delivery)
-            else -> getString(R.string.status_rider_assigned)
-        }
-        b.currentOrderRestaurant.text = order.restaurantName
-        b.currentOrderAddress.text = order.deliveryAddress?.let {
-            "Deliver to: $it"
-        } ?: order.restaurantAddress
-        val paymentLabel = if (order.paymentMethod == "cod") "COD ₹${order.grandTotal.toInt()}" else "Paid"
-        b.currentOrderMeta.text = "Order #${order.orderCode} • $paymentLabel"
-
-        b.btnMarkPickedUp.visibility =
-            if (order.status == "rider_assigned") View.VISIBLE else View.GONE
-        b.btnMarkDelivered.visibility =
-            if (order.status == "out_for_delivery") View.VISIBLE else View.GONE
+        b.currentOrdersList.visibility = View.VISIBLE
+        currentOrderAdapter.submit(orders)
     }
 
     private fun renderOffer(offer: Offer) {
         currentOffer = offer
         val b = _binding ?: return
         b.noActiveDeliveryCard.visibility = View.GONE
-        b.currentOrderCard.visibility = View.GONE
+        b.currentOrdersList.visibility = View.GONE
         b.offerCard.visibility = View.VISIBLE
 
         b.offerRestaurant.text = offer.restaurantName
@@ -465,9 +481,10 @@ class HomeFragment : Fragment() {
     }
 
     private fun showNoActiveDelivery() {
+        activeOrders = emptyList()
         val b = _binding ?: return
         b.offerCard.visibility = View.GONE
-        b.currentOrderCard.visibility = View.GONE
+        b.currentOrdersList.visibility = View.GONE
         b.noActiveDeliveryCard.visibility = View.VISIBLE
     }
 
@@ -518,13 +535,31 @@ class HomeFragment : Fragment() {
      *  invalid_otp/otp_max_attempts_exceeded/invalid_state contract as
      *  deliverOrder() below — mirrors RiderDashboardActivity's copy
      *  one-for-one (see that class's kdoc for the onInvalidOtp/onDone
-     *  split). */
+     *  split).
+     *
+     *  2026-09-15 (Deep Plan §27, item #15) — new onBlockedOffline
+     *  parameter, separate from onInvalidOtp/onDone: an offline block is
+     *  neither a wrong OTP (onInvalidOtp would mislabel the dialog's
+     *  inline text as "OTP incorrect") nor a completed attempt
+     *  (onDone dismisses the dialog at both call sites below — the
+     *  rider should stay on this same dialog, same OTP still entered,
+     *  and just tap Confirm again once back online). The critical rule
+     *  from Deep Plan §27 still holds: this never fakes a success
+     *  locally — it only skips firing a network call already known to
+     *  have nothing to reach, and lets the rider retry the real
+     *  server-verified confirm once connectivity returns. */
     private fun markPickedUp(
         order: CurrentOrder,
         otp: String,
         onInvalidOtp: ((attemptsRemaining: Int?) -> Unit)? = null,
-        onDone: (() -> Unit)? = null
+        onDone: (() -> Unit)? = null,
+        onBlockedOffline: (() -> Unit)? = null
     ) {
+        if (!NetworkMonitor.isOnline(requireContext())) {
+            InAppNotifier.show(activity, getString(R.string.error_offline_action_blocked), InAppNotifier.Type.WARNING)
+            onBlockedOffline?.invoke()
+            return
+        }
         lifecycleScope.launch {
             try {
                 val response = api.pickupOrder(order.id, PickupOrderBody(otp))
@@ -612,6 +647,11 @@ class HomeFragment : Fragment() {
                 },
                 onDone = {
                     dialog.dismiss()
+                },
+                onBlockedOffline = {
+                    // Dialog stays open, same OTP still entered — just
+                    // let the rider tap Confirm again once back online.
+                    confirmButton.isEnabled = true
                 }
             )
         }
@@ -619,17 +659,38 @@ class HomeFragment : Fragment() {
         dialog.show()
     }
 
+    /** 2026-09-15 (Deep Plan §27, item #15) — same onBlockedOffline
+     *  addition as markPickedUp() above, same reasoning. This function
+     *  has two callers: showDeliveryOtpDialog() (OTP required — the
+     *  dialog stays open on a block, same as pickup) and HomeFragment's
+     *  onMarkDelivered handler for no-OTP orders (no dialog exists at
+     *  all in that path — onBlockedOffline is null there, so only the
+     *  toast fires, which is the only UI that path has to begin with). */
     private fun deliverOrder(
         order: CurrentOrder,
         otp: String,
         onInvalidOtp: ((attemptsRemaining: Int?) -> Unit)? = null,
-        onDone: (() -> Unit)? = null
+        onDone: (() -> Unit)? = null,
+        onBlockedOffline: (() -> Unit)? = null
     ) {
+        if (!NetworkMonitor.isOnline(requireContext())) {
+            InAppNotifier.show(activity, getString(R.string.error_offline_action_blocked), InAppNotifier.Type.WARNING)
+            onBlockedOffline?.invoke()
+            return
+        }
         lifecycleScope.launch {
             try {
                 val response = api.deliverOrder(order.id, DeliverOrderBody(otp))
                 if (response.isSuccessful && response.body()?.success == true) {
                     InAppNotifier.show(activity, getString(R.string.delivery_confirmed), InAppNotifier.Type.SUCCESS)
+                    // Deep Plan §27 (item #15) — this order is genuinely
+                    // done now (server-confirmed, not just a guess from
+                    // a failed detail load), so its cached detail has no
+                    // further use. DeliveryCache only ever holds one
+                    // order at a time (see its own kdoc), so clearing
+                    // unconditionally here is correct rather than
+                    // needing an order-id check.
+                    DeliveryCache.clear(requireContext())
                     onDone?.invoke()
                     pollDashboardState()
                     refreshEarnings()
@@ -705,6 +766,9 @@ class HomeFragment : Fragment() {
                 },
                 onDone = {
                     dialog.dismiss()
+                },
+                onBlockedOffline = {
+                    confirmButton.isEnabled = true
                 }
             )
         }

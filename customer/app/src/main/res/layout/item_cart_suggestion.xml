@@ -1,0 +1,80 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Item #18 (cart upsell, 2026-09-16) — one card in the cart sheet's
+  horizontal "add more from this restaurant" row. Deliberately compact
+  and one-tap-add only (no qty stepper, no customization sheet) — this
+  is a quick nudge inside an already-busy checkout flow, not a second
+  full item-detail experience; tapping the whole card or the "+" both
+  just call CartManager.add() directly (see CartSuggestionAdapter.kt).
+-->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:layout_width="112dp"
+    android:layout_height="wrap_content"
+    android:layout_marginEnd="10dp"
+    android:orientation="vertical">
+
+    <FrameLayout
+        android:layout_width="match_parent"
+        android:layout_height="80dp">
+
+        <ImageView
+            android:id="@+id/suggestionImage"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:scaleType="centerCrop"
+            android:contentDescription="@null"
+            tools:src="@drawable/ic_restaurant" />
+
+        <ImageView
+            android:id="@+id/suggestionVegDot"
+            android:layout_width="10dp"
+            android:layout_height="10dp"
+            android:layout_gravity="top|start"
+            android:layout_margin="4dp"
+            tools:src="@drawable/dot_veg_fill" />
+
+        <FrameLayout
+            android:id="@+id/btnSuggestionAdd"
+            android:layout_width="26dp"
+            android:layout_height="26dp"
+            android:layout_gravity="bottom|end"
+            android:layout_margin="4dp"
+            android:background="@drawable/bg_circle_outline">
+
+            <ImageView
+                android:layout_width="14dp"
+                android:layout_height="14dp"
+                android:layout_gravity="center"
+                android:src="@drawable/ic_add"
+                app:tint="@color/anydrop_primary"
+                android:contentDescription="@string/btn_add_to_cart" />
+
+        </FrameLayout>
+
+    </FrameLayout>
+
+    <TextView
+        android:id="@+id/suggestionName"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:textSize="11sp"
+        android:textColor="@color/text_primary"
+        android:maxLines="2"
+        android:ellipsize="end"
+        android:minLines="2"
+        tools:text="Paneer Butter Masala" />
+
+    <TextView
+        android:id="@+id/suggestionPrice"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="2dp"
+        android:textSize="11sp"
+        android:textStyle="bold"
+        android:textColor="@color/text_primary"
+        tools:text="₹220" />
+
+</LinearLayout>

@@ -1,0 +1,68 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    PENDING_FEATURES_PRIORITY_2026-09-12.md item #7a (2026-09-13) —
+    one row in OrdersAvailableListActivity. Modeled on
+    item_current_order.xml's card treatment (bg_card_rounded, same text
+    sizes/colors) with a single full-width Accept button instead of the
+    pickup/deliver pair, plus a distance/earning line this screen's
+    AvailableOrderItem model has that CurrentOrder doesn't.
+-->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:layout_marginTop="10dp"
+    android:orientation="vertical"
+    android:background="@drawable/bg_card_rounded"
+    android:padding="18dp">
+
+    <TextView
+        android:id="@+id/orderRestaurant"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:textColor="@color/text_primary"
+        android:textSize="16sp"
+        android:textStyle="bold"
+        tools:text="Spice Villa" />
+
+    <TextView
+        android:id="@+id/orderAddress"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="3dp"
+        android:textColor="@color/text_secondary"
+        android:textSize="13sp"
+        tools:text="12 MG Road, Sector 4" />
+
+    <TextView
+        android:id="@+id/orderMeta"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:textColor="@color/text_secondary"
+        android:textSize="12sp"
+        tools:text="2.4 km \u2022 3 items \u2022 COD \u20b9420" />
+
+    <TextView
+        android:id="@+id/orderEarning"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:textColor="@color/anydrop_green"
+        android:textSize="13sp"
+        android:textStyle="bold"
+        tools:text="You\u2019ll earn \u20b945" />
+
+    <com.google.android.material.button.MaterialButton
+        android:id="@+id/btnAccept"
+        android:layout_width="match_parent"
+        android:layout_height="48dp"
+        android:layout_marginTop="12dp"
+        android:backgroundTint="@color/anydrop_green"
+        android:text="@string/available_orders_accept"
+        android:textAllCaps="false"
+        android:textColor="@color/black"
+        app:cornerRadius="12dp" />
+
+</LinearLayout>

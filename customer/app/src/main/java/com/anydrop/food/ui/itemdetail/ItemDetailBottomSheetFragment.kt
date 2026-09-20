@@ -18,7 +18,11 @@ import com.anydrop.food.databinding.FragmentItemDetailBinding
 import com.anydrop.food.databinding.ItemAddonRowBinding
 import com.anydrop.food.network.ApiClient
 import com.anydrop.food.network.MenuItem
+import com.anydrop.food.network.SuggestedItem
+import com.anydrop.food.network.toMenuItem
+import com.anydrop.food.ui.cart.CartSuggestionAdapter
 import com.anydrop.food.ui.restaurant.RestaurantDetailActivity
+import kotlinx.coroutines.launch
 
 /**
  * §2.6 / 1.9 — the dish-customization sheet. This is the tap target for
@@ -108,6 +112,20 @@ class ItemDetailBottomSheetFragment private constructor() : BottomSheetDialogFra
      * AddressEditorBottomSheet.onSaved. */
     var onAdded: (() -> Unit)? = null
 
+    /** Item #18 part 2 — set by the caller before showing, OPTIONAL. Called
+     * with the menu-item id of a *different* dish that was just added to the
+     * cart from this sheet's "add more from this restaurant" row.
+     *
+     * Separate from [onAdded] because every host's [onAdded] refreshes only
+     * the row of the dish that OPENED the sheet (it captures that dish's id) —
+     * reusing it for a suggestion would refresh the wrong card and leave the
+     * suggested dish's own ADD button on the menu behind the sheet still
+     * saying ADD even though it's now in the cart. Hosts that can refresh an
+     * arbitrary dish's row by id (Restaurant Detail's menu) set this; hosts
+     * that can't (Home, Offers) leave it null and simply fall back to
+     * [onAdded]'s global cart-badge refresh, which is all they can do. */
+    var onOtherItemAdded: ((itemId: Int) -> Unit)? = null
+
     /** Set by the caller before showing — called whenever the bookmark is
      * toggled *inside* this sheet, so the card that opened it can update
      * its own bookmark icon immediately instead of only fixing itself up
@@ -124,6 +142,14 @@ class ItemDetailBottomSheetFragment private constructor() : BottomSheetDialogFra
     private var quantity: Int = 1
     private var isSaved: Boolean = false
     private val selectedAddonIds = mutableSetOf<Int>()
+
+    // Item #18 part 2 — upsell row. The adapter is created once in
+    // bindSuggestions(); the fetched list is kept here (not just inside the
+    // adapter) so that tapping "+" can drop just that one suggestion from the
+    // row locally, without a refetch and without touching anything else the
+    // customer has set up in this sheet.
+    private var suggestionAdapter: CartSuggestionAdapter? = null
+    private var currentSuggestions: List<SuggestedItem> = emptyList()
 
     override fun onCreateView(
         inflater: LayoutInflater,
@@ -157,6 +183,7 @@ class ItemDetailBottomSheetFragment private constructor() : BottomSheetDialogFra
         bindCookingRequest(existingLine?.specialInstructions)
         bindQtyStepper()
         bindViewFullMenuLink()
+        bindSuggestions()
 
         binding.btnAddItem.setOnClickListener { addToCart() }
 
@@ -332,6 +359,82 @@ class ItemDetailBottomSheetFragment private constructor() : BottomSheetDialogFra
                     .putExtra(RestaurantDetailActivity.EXTRA_RESTAURANT_NAME, restaurantName)
             )
             dismiss()
+        }
+    }
+
+    /**
+     * Item #18 part 2 — "add more from this restaurant" row on the item-detail
+     * sheet. Reuses the cart sheet's endpoint, [SuggestedItem] model, card
+     * layout and [CartSuggestionAdapter] unchanged, so both placements look
+     * and behave the same.
+     *
+     * What differs from the cart placement, and why:
+     *  - **Excludes the dish being viewed** as well as what's already in this
+     *    restaurant's cart. The cart row only has to exclude cart lines; here
+     *    the sheet's own dish would otherwise be offered as an upsell of
+     *    itself (it's usually a bestseller — that's exactly why it's on the
+     *    menu page the customer tapped from).
+     *  - **Tapping "+" must not disturb this sheet.** The customer may be
+     *    mid-customization of THIS dish (add-ons ticked, a cooking note typed,
+     *    quantity changed), so a suggestion is added straight to the cart and
+     *    the sheet stays open with all of that untouched. It's then removed
+     *    from the row so it visibly "took" and can't be double-added by an
+     *    accidental second tap.
+     *
+     * Silent on failure, same as the cart row: a failed "nice to have" call
+     * just means the row never appears.
+     */
+    private fun bindSuggestions() {
+        val adapter = CartSuggestionAdapter(onAdd = { suggestion -> addSuggestion(suggestion) })
+        suggestionAdapter = adapter
+        binding.sectionSuggestionsList.layoutManager =
+            androidx.recyclerview.widget.LinearLayoutManager(
+                requireContext(),
+                androidx.recyclerview.widget.LinearLayoutManager.HORIZONTAL,
+                false
+            )
+        binding.sectionSuggestionsList.adapter = adapter
+
+        val excludeIds = (CartManager.getCart(restaurantId)?.lines?.keys.orEmpty() + item.id)
+            .distinct()
+            .joinToString(",")
+
+        val fetchedForRestaurant = restaurantId
+        viewLifecycleOwner.lifecycleScope.launch {
+            try {
+                val api = ApiClient.create(requireContext())
+                val response = api.getSuggestedItems(fetchedForRestaurant, exclude = excludeIds)
+                // Sheet may have been dismissed while the call was in flight;
+                // viewLifecycleOwner's scope is cancelled with the view, but
+                // guard the binding anyway rather than rely on that alone.
+                if (_binding == null) return@launch
+                val items = if (response.isSuccessful) response.body()?.data?.items.orEmpty() else emptyList()
+                if (items.isNotEmpty()) {
+                    currentSuggestions = items
+                    adapter.submit(items)
+                    binding.sectionSuggestionsContainer.visibility = View.VISIBLE
+                }
+            } catch (e: Exception) {
+                // Silent by design — see kdoc.
+            }
+        }
+    }
+
+    private fun addSuggestion(suggestion: SuggestedItem) {
+        CartManager.add(restaurantId, suggestion.toMenuItem(), restaurantName)
+        CartSyncManager.scheduleSync(requireContext())
+        // Same host refresh the sheet's own Add button triggers, so Restaurant
+        // Detail's floating cart button / Home's cart badge reflect the new
+        // line right away — but WITHOUT dismiss(): the customer is still
+        // deciding about the dish they opened.
+        onAdded?.invoke()
+        onOtherItemAdded?.invoke(suggestion.id)
+
+        // Drop just this suggestion from the row.
+        currentSuggestions = currentSuggestions.filter { it.id != suggestion.id }
+        suggestionAdapter?.submit(currentSuggestions)
+        if (currentSuggestions.isEmpty()) {
+            binding.sectionSuggestionsContainer.visibility = View.GONE
         }
     }
 

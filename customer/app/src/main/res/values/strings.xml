@@ -54,6 +54,13 @@
     <string name="empty_restaurants">No restaurants found nearby yet</string>
     <string name="empty_search_results">No matches. Try a different dish or restaurant name.</string>
     <string name="also_available_at">Also available at</string>
+
+    <!-- Discover / search-history pre-search state (item #19) -->
+    <string name="discover_recent_searches">Recent searches</string>
+    <string name="discover_clear_all">Clear all</string>
+    <string name="discover_trending_near_you">Trending near you</string>
+    <string name="discover_popular_cuisines">Popular cuisines</string>
+    <string name="discover_remove_search_term">Remove from history</string>
     <string name="from_restaurant">from %1$s</string>
     <!-- features.md §5 — rotating meta-line's highlighted second state,
          shown alongside the lightning icon when a restaurant qualifies as
@@ -96,6 +103,8 @@
     <string name="back_to_top">Back to top</string>
     <string name="cart_multiple_restaurants_hint">You have items from %1$d restaurants — checkout each separately</string>
     <string name="cart_other_restaurant_fallback_generic">Restaurant</string>
+    <!-- Item #18 (cart upsell, 2026-09-16) -->
+    <string name="cart_suggestions_heading">Add more from this restaurant</string>
     <plurals name="cart_items_count">
         <item quantity="one">%d item</item>
         <item quantity="other">%d items</item>
@@ -175,6 +184,7 @@
     <string name="menu_saved">Saved</string>
     <string name="menu_wallet">Wallet</string>
     <string name="menu_faqs">FAQs</string>
+    <string name="menu_support">Help &amp; Support</string>
     <string name="menu_rate_us">Rate Us</string>
     <string name="menu_feedback">Feedback</string>
     <string name="menu_logout">Logout</string>
@@ -319,6 +329,28 @@
     <string name="withdraw_status_completed">Completed</string>
     <string name="withdraw_status_rejected">Rejected</string>
     <string name="withdraw_load_failed">Couldn\'t load withdrawal history</string>
+
+    <!-- PENDING_FEATURES_PRIORITY_2026-09-12.md item #5 — Support Ticket
+         System, Customer entry point (backend + Android, this session) -->
+    <string name="support_tickets_title">My Tickets</string>
+    <string name="support_tickets_empty">You haven\'t raised any tickets yet</string>
+    <string name="support_raise_ticket_title">Raise a Ticket</string>
+    <string name="support_category_hint">Category</string>
+    <string name="support_order_id_hint">Order number (optional)</string>
+    <string name="support_subject_hint">Subject (optional)</string>
+    <string name="support_description_hint">Describe the issue</string>
+    <string name="support_submit_ticket">Submit Ticket</string>
+    <string name="support_reply_hint">Type a message</string>
+    <string name="support_send_reply">Send reply</string>
+
+    <!-- PENDING_FEATURES_PRIORITY_2026-09-12.md item #6 — in-app
+         broadcast popup -->
+    <string name="broadcast_close">Close</string>
+    <string name="broadcast_learn_more">Learn more</string>
+    <string name="ticket_status_open">Open</string>
+    <string name="ticket_status_in_progress">In Progress</string>
+    <string name="ticket_status_resolved">Resolved</string>
+    <string name="ticket_status_closed">Closed</string>
     <string name="hint_delivery_instructions">Delivery instructions (optional)</string>
     <string name="bill_details">Bill details</string>
     <string name="lbl_item_total">Item total</string>
@@ -371,15 +403,6 @@
     <string name="cancel_reason_details_hint">Add more details (optional)</string>
     <string name="cancel_confirm_button">Yes, Cancel Order</string>
     <string name="cancel_keep_order_button">Keep My Order</string>
-
-    <!-- Delivery OTP Resend (2026-09-11) — customer-side counterpart to
-         the restaurant app's pickup_otp_resend_* strings; names mirror
-         those 1:1 (pickup -> delivery). -->
-    <string name="btn_resend_delivery_otp">Resend</string>
-    <string name="delivery_otp_resend_countdown">Resend in %1$ds</string>
-    <string name="delivery_otp_resend_sent">Delivery code resent to your rider and your email</string>
-    <string name="delivery_otp_resend_cooldown_message">Please wait before resending again</string>
-    <string name="delivery_otp_resend_failed">Couldn\'t resend the delivery code</string>
 
     <!-- Item 25 — Refund System card (recall.md section 19: Amount, Reason,
          Method, Expected date, Reference, Timeline). refund_status_* mirror
@@ -478,6 +501,10 @@
     <string name="detail_pure_veg_badge">Pure Veg</string>
     <string name="detail_distance_format">%1$s km · %2$s</string>
     <string name="detail_eta_format">%1$d mins · Schedule for later</string>
+    <!-- Item #22 follow-up (2026-09-19) — no longer used;
+         OfferStripCarouselView now shows each offer's own title
+         instead of a plain count. Left in place rather than deleted
+         in case a future revert needs the old string back. -->
     <string name="detail_offers_count_format">%1$d offer%2$s</string>
     <string name="offers_sheet_title">Offers for you</string>
 

@@ -17,6 +17,7 @@ import com.anydrop.food.databinding.ItemMenuItemBinding
 import com.anydrop.food.network.ApiClient
 import com.anydrop.food.network.MenuCategory
 import com.anydrop.food.network.MenuItem
+import com.anydrop.food.util.UnitLabelFormatter
 
 private const val TYPE_HEADER = 0
 private const val TYPE_ITEM = 1
@@ -145,7 +146,7 @@ class MenuAdapter(
         fun bind(item: MenuItem) {
             binding.itemName.text = item.name
             binding.itemDescription.text = item.description ?: ""
-            binding.itemPrice.text = "₹${item.price.toInt()}"
+            binding.itemPrice.text = UnitLabelFormatter.formatPriceWithUnit(item.price, item.unitType, item.unitQuantity)
 
             binding.vegBadge.setBackgroundResource(
                 if (item.isVeg) R.drawable.bg_badge_veg else R.drawable.bg_badge_nonveg
@@ -280,3 +281,4 @@ class MenuAdapter(
         }
     }
 }
+

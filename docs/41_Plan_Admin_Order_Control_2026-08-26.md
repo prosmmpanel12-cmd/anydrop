@@ -79,7 +79,7 @@ gap:
   a bespoke admin-only status-flip, so this path produces the exact
   same downstream effects (refund queue entry, notification) any other
   cancellation already does. `initiated_by = 'admin'` already exists
-  in both tables' ENUMs for this reason (migration 42's `refunds.
+  in both tables' ENUMs for this reason (migration 42b's `refunds.
   initiated_by`, `order_status_history.changed_by_type`) — nothing new
   to add there.
 - Reason is a **required** free-text field (no reuse of the

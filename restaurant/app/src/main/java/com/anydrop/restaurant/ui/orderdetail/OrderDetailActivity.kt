@@ -14,7 +14,6 @@ import com.anydrop.restaurant.network.ApiClient
 import com.anydrop.restaurant.network.Order
 import com.anydrop.restaurant.network.RejectBody
 import com.anydrop.restaurant.network.StatusUpdateBody
-import com.anydrop.restaurant.network.parseApiError
 import com.anydrop.restaurant.service.OrderNotificationHelper
 import com.anydrop.restaurant.ui.common.InAppNotifier
 import com.anydrop.restaurant.ui.common.PrepTimeDialog
@@ -39,12 +38,10 @@ class OrderDetailActivity : AppCompatActivity() {
     private var orderId: Int = 0
     private var currentOrder: Order? = null
 
-    // Pickup OTP resend (2026-09-11) — UX-only cooldown, mirrors the
-    // rider app's RequestPayoutActivity.bankOtpResendTimer pattern
-    // (see that class's own kdoc). Real enforcement is server-side
-    // (pickup-otp-resend.php's own 30s cooldown check).
-    private var pickupOtpResendTimer: CountDownTimer? = null
-    private val pickupOtpResendCooldownMillis = 30_000L
+    // (Pickup OTP resend button removed 2026-09-12 — app-owner
+    // decision: only the rider can trigger this resend now, via
+    // rider/pickup-otp-resend.php. Restaurant no longer has the
+    // button; see docs handover for this session.)
 
     // Track Order (2026-09-11, plan doc 127 §1) — same status set
     // orders-track.php actually populates a rider position for.
@@ -69,7 +66,6 @@ class OrderDetailActivity : AppCompatActivity() {
         binding.btnBack.setOnClickListener { finish() }
         binding.btnCancelReject.setOnClickListener { binding.rejectGroup.visibility = View.GONE }
         binding.btnConfirmReject.setOnClickListener { confirmReject() }
-        binding.btnResendPickupOtp.setOnClickListener { resendPickupOtp() }
         // Track Order (2026-09-11, plan doc 127 §1)
         binding.btnTrackOrder.setOnClickListener {
             startActivity(
@@ -83,7 +79,6 @@ class OrderDetailActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         super.onDestroy()
-        pickupOtpResendTimer?.cancel()
     }
 
     private fun loadOrder() {
@@ -155,64 +150,18 @@ class OrderDetailActivity : AppCompatActivity() {
     /** Pickup OTP (2026-09-11, migration 83) — card only shows while
      *  orders-detail.php actually reveals a code: status ==
      *  rider_assigned and not yet verified (matches that endpoint's own
-     *  reveal condition — see its kdoc). Cancels any in-flight resend
-     *  cooldown on re-render (e.g. after a poll/refresh) since a fresh
-     *  render means we don't know if the card is even the same order. */
+     *  reveal condition — see its kdoc). */
     private fun renderPickupOtp(order: Order) {
-        pickupOtpResendTimer?.cancel()
         val showCard = order.status == "rider_assigned" && !order.pickupOtpVerified && order.pickupOtp != null
         binding.pickupOtpCard.visibility = if (showCard) View.VISIBLE else View.GONE
         if (showCard) {
             binding.pickupOtpValueText.text = order.pickupOtp
-            binding.btnResendPickupOtp.isEnabled = true
-            binding.btnResendPickupOtp.text = getString(R.string.btn_resend_pickup_otp)
         }
     }
 
-    private fun resendPickupOtp() {
-        binding.btnResendPickupOtp.isEnabled = false
-        lifecycleScope.launch {
-            try {
-                val response = api.resendPickupOtp(orderId)
-                if (response.isSuccessful && response.body()?.success == true) {
-                    InAppNotifier.show(this@OrderDetailActivity, getString(R.string.pickup_otp_resend_sent), InAppNotifier.Type.SUCCESS)
-                    startPickupOtpResendCooldown()
-                } else {
-                    val parsed = parseApiError(response.errorBody())
-                    val message = if (parsed.code == "resend_cooldown") {
-                        getString(R.string.pickup_otp_resend_cooldown_message)
-                    } else {
-                        getString(R.string.pickup_otp_resend_failed)
-                    }
-                    InAppNotifier.show(this@OrderDetailActivity, message, InAppNotifier.Type.ERROR)
-                    // Cooldown or a stale/invalid_state response both mean
-                    // "don't let them hammer the button" just as much as a
-                    // successful send does — restart the same 30s window
-                    // either way, matching the resend's own server cooldown.
-                    startPickupOtpResendCooldown()
-                }
-            } catch (e: Exception) {
-                binding.btnResendPickupOtp.isEnabled = true
-                InAppNotifier.show(this@OrderDetailActivity, "Network error", InAppNotifier.Type.ERROR)
-            }
-        }
-    }
-
-    private fun startPickupOtpResendCooldown() {
-        pickupOtpResendTimer?.cancel()
-        binding.btnResendPickupOtp.isEnabled = false
-        pickupOtpResendTimer = object : CountDownTimer(pickupOtpResendCooldownMillis, 1_000L) {
-            override fun onTick(millisUntilFinished: Long) {
-                val secondsLeft = (millisUntilFinished / 1000L) + 1
-                binding.btnResendPickupOtp.text = getString(R.string.pickup_otp_resend_countdown, secondsLeft)
-            }
-
-            override fun onFinish() {
-                binding.btnResendPickupOtp.isEnabled = true
-                binding.btnResendPickupOtp.text = getString(R.string.btn_resend_pickup_otp)
-            }
-        }.start()
-    }
+    // (resendPickupOtp()/startPickupOtpResendCooldown() removed
+    // 2026-09-12 — see field removal comment above; resend is
+    // rider-only now.)
 
     /** Plan doc 127 §2 — "Mark Preparing"/"Mark Ready" now go through
      * [StatusChangeConfirmDialog] instead of firing [updateStatus]

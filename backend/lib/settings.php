@@ -59,3 +59,38 @@ function set_setting(string $key, string $value): void
     $cache = &settings_cache_ref();
     $cache[$key] = $value;
 }
+
+/**
+ * Shared gate for every backend/crons/*.php endpoint (docs/02_API_Contract.md
+ * §7's "Security note: these endpoints require a shared secret key
+ * (?key=... from app_settings)"). Checks the request's ?key= against
+ * the live `cron_secret_key` app_settings row (get_setting(), not a
+ * hardcoded constant — same "nothing hardcoded" convention as every
+ * other tunable) and exits with a 403 if it doesn't match, so every
+ * cron file only needs one line at its top instead of re-implementing
+ * this check. Also refuses the still-default 'CHANGE_ME_SECRET' seed
+ * value outright — a cron endpoint reachable with the value literally
+ * printed in this codebase's own SQL file is the same as no key at
+ * all, and silently "working" with it would hide that it was never
+ * actually changed on this deploy.
+ */
+function require_cron_key(): void
+{
+    $expected = (string) get_setting('cron_secret_key', 'CHANGE_ME_SECRET');
+    $given = $_GET['key'] ?? '';
+
+    if ($expected === 'CHANGE_ME_SECRET') {
+        http_response_code(403);
+        header('Content-Type: text/plain; charset=utf-8');
+        echo "cron_secret_key is still the default placeholder — set a real secret in "
+            . "Admin > Settings (app_settings key 'cron_secret_key') before this endpoint will run.";
+        exit;
+    }
+
+    if (!hash_equals($expected, (string) $given)) {
+        http_response_code(403);
+        header('Content-Type: text/plain; charset=utf-8');
+        echo 'Forbidden — missing or incorrect ?key=';
+        exit;
+    }
+}

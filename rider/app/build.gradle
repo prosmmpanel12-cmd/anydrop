@@ -73,6 +73,15 @@ dependencies {
     implementation 'androidx.constraintlayout:constraintlayout:2.1.4'
     implementation 'androidx.lifecycle:lifecycle-viewmodel-ktx:2.7.0'
     implementation 'androidx.lifecycle:lifecycle-livedata-ktx:2.7.0'
+    // Deep Plan §27 (item #15, offline/network handling, 2026-09-15) —
+    // repeatOnLifecycle(), used by RiderMainActivity's network-banner
+    // collector so NetworkMonitor's registered ConnectivityManager
+    // callback is torn down on stop, not left running while backgrounded.
+    // Not previously a direct dependency of this module (only viewmodel-ktx/
+    // livedata-ktx were declared above) — added explicitly rather than
+    // assumed transitive, matching this file's existing "each real usage
+    // gets its own explicit line, with a comment for why" convention.
+    implementation 'androidx.lifecycle:lifecycle-runtime-ktx:2.7.0'
 
     // Networking — same Phase 1 PHP/MySQL backend the customer/restaurant apps use
     implementation 'com.squareup.retrofit2:retrofit:2.9.0'

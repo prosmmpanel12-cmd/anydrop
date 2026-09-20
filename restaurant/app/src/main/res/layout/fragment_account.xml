@@ -412,6 +412,26 @@
                     android:focusable="true"
                     android:foreground="?attr/selectableItemBackground" />
 
+                <!-- Support Tickets (PENDING_FEATURES_PRIORITY_2026-09-12.md
+                     item #5, this session) — "My Tickets" + raise-a-ticket
+                     entry point, backed by the new restaurant/support-*.php
+                     endpoints. Same row style/placement as btnStatementRow
+                     above, visible to every restaurant. -->
+                <TextView
+                    android:id="@+id/btnSupportRow"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="16dp"
+                    android:background="@drawable/bg_card_rounded"
+                    android:padding="16dp"
+                    android:text="@string/account_row_support"
+                    android:textColor="@color/anydrop_primary"
+                    android:textStyle="bold"
+                    android:textSize="14sp"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:foreground="?attr/selectableItemBackground" />
+
                 <!-- Staff Management (doc 71, migration 63, PENDING.md
                      item 3) — owner-only row, visibility set from
                      AccountFragment.kt via tokenManager.canManageStaff()

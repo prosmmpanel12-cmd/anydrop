@@ -1,7 +1,7 @@
 <?php
 /**
  * Anydrop — Admin Web UI: Refunds (recall.md Phase C item 25,
- * section 19; migration 42; doc 21 §2.2/§5.7).
+ * section 19; migration 42b; doc 21 §2.2/§5.7).
  *
  * Lifecycle:
  *
@@ -19,19 +19,19 @@
  *
  * Method is chosen at Approve time, in the Approve dialog's method
  * dropdown (a real <select>, not a JS prompt) — defaults to
- * manual_upi_bank_transfer if left blank, matching migration 42's own
+ * manual_upi_bank_transfer if left blank, matching migration 42b's own
  * column default. Expected-by date uses a native <input type="date">
  * (calendar picker), same pattern as analytics.php/orders.php date
  * filters elsewhere in this admin panel.
  *
  * Gated on `refunds_view` (list) / `refunds_manage` (act) — new
- * permission pair from migration 42, deliberately separate from
+ * permission pair from migration 42b, deliberately separate from
  * `payment_providers_manage` since refunds are a distinct blast
  * radius (money OUT to customers) from gateway config.
  *
  * STATUS: 🟡 BUILT 2026-08-23 — NOT build/device-verified, same
  * standing limitation as every other admin page this session (no PHP
- * CLI/live DB here). Needs migration 42 run, then a live
+ * CLI/live DB here). Needs migration 42b run, then a live
  * click-through: cancel a UPI-paid order as a customer -> confirm a
  * 'requested' row appears here -> Approve -> Mark Processing (enter a
  * UTR) -> Mark Refunded -> confirm orders.payment_status flips to
@@ -46,12 +46,38 @@
 
 require_once __DIR__ . '/_bootstrap.php';
 require_once __DIR__ . '/../lib/refunds.php';
+require_once __DIR__ . '/../lib/admin_area_scope.php';
 
 $admin = admin_require_login();
 admin_require_permission($admin, 'refunds_view');
 $db = Database::get();
 
 $canManage = admin_has_permission((int) $admin['id'], 'refunds_manage');
+$scopedAreaIds = admin_allowed_area_ids($db, (int) $admin['id']);
+$isAreaScoped = $scopedAreaIds !== null;
+
+if (!function_exists('admin_refund_area_id')) {
+    /**
+     * Item #8 follow-up — resolves a refund's order's restaurant's
+     * area_id straight from the DB (never trusts the posted refund_id's
+     * implied scope) before allowing any state-changing action on it.
+     * Same "re-resolve server-side, don't trust the form" shape as
+     * settlements.php/rider-settlements.php/cash-flow.php's own POST
+     * handlers from earlier Item #8 sessions.
+     */
+    function admin_refund_area_id(PDO $db, int $refundId): ?int
+    {
+        $stmt = $db->prepare(
+            'SELECT r.area_id FROM refunds ref
+             JOIN orders o ON o.id = ref.order_id
+             JOIN restaurants r ON r.id = o.restaurant_id
+             WHERE ref.id = :id LIMIT 1'
+        );
+        $stmt->execute(['id' => $refundId]);
+        $row = $stmt->fetch();
+        return $row && $row['area_id'] !== null ? (int) $row['area_id'] : null;
+    }
+}
 
 $flash = null;
 $flashType = 'success';
@@ -60,6 +86,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     admin_require_permission($admin, 'refunds_manage');
     if (!admin_verify_csrf($_POST['csrf_token'] ?? '')) {
         $flash = 'Session expired — please try again.';
+        $flashType = 'error';
+    } elseif (!admin_can_access_area($db, (int) $admin['id'], admin_refund_area_id($db, (int) ($_POST['refund_id'] ?? 0)))) {
+        $flash = 'This refund is outside the area(s) your admin account is scoped to.';
         $flashType = 'error';
     } else {
         $formAction = $_POST['form_action'] ?? '';
@@ -94,7 +123,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 }
 
-$refunds = admin_list_refunds($db);
+$refunds = admin_list_refunds($db, null, $scopedAreaIds);
 
 $statusLabels = [
     'requested' => 'Requested',
@@ -125,6 +154,9 @@ require __DIR__ . '/_layout_head.php';
         Nothing is marked "Refunded" until the manual transfer is
         confirmed or the wallet credit is applied.
     </p>
+    <?php if ($isAreaScoped): ?>
+        <p class="muted">🔒 Your admin account is area-scoped — only refunds for orders from restaurants in your assigned area(s) are shown.</p>
+    <?php endif; ?>
     <?php if (empty($refunds)): ?>
         <p class="muted">Nothing pending right now.</p>
     <?php else: ?>

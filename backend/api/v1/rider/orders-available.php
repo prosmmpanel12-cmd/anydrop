@@ -38,6 +38,11 @@ $riderId = (int) $owner['owner_id'];
 
 $db = Database::get();
 expire_stale_offers($db);
+// Piggybacks on this same poll (see retry_unassigned_orders()'s own
+// kdoc in lib/dispatch.php) — no cron/worker on this hosting, so a
+// 'ready' order that had zero eligible riders gets retried here instead,
+// at least every few seconds while any rider is online and polling.
+retry_unassigned_orders($db);
 
 $stmt = $db->prepare(
     "SELECT a.id AS assignment_id, a.order_id, a.expires_at,

@@ -70,6 +70,10 @@ $items = array_map(fn($item) => [
     'is_recommended' => (bool) $item['is_recommended'],
     'is_bestseller' => (bool) $item['is_bestseller'],
     'prep_time_minutes' => (int) $item['prep_time_minutes'],
+    // migration 94, item #17 — display-only unit label, never read by
+    // price_cart(). See menu-items-create.php's kdoc.
+    'unit_type' => $item['unit_type'],
+    'unit_quantity' => $item['unit_quantity'] ?? null,
     // today.md §1, migration 62 — raw "HH:MM:SS"/null, same shape as
     // restaurants.opening_time/closing_time elsewhere in this API.
     'available_from' => $item['available_from'] ?? null,

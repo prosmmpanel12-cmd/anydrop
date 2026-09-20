@@ -30,12 +30,19 @@ require_once __DIR__ . '/../../../lib/restaurant_status.php';
 require_once __DIR__ . '/../../../lib/restaurant_closures.php';
 require_once __DIR__ . '/../../../lib/offers.php';
 require_once __DIR__ . '/../../../lib/menu_item_availability.php';
+require_once __DIR__ . '/../../../lib/rate_limit_public.php';
 
 header('Access-Control-Allow-Origin: *');
 
 if ($_SERVER['REQUEST_METHOD'] !== 'GET') {
     respond_error('method_not_allowed', 405);
 }
+
+// Security-audit item #3 remainder (migration 90) — checked before any
+// other work, same "cheap check first" placement as rider-signup.php's
+// rate_limit_check_signup(). IP-keyed, independent of the customer-auth
+// check below (second layer, not a substitute for it).
+rate_limit_check_public('search');
 
 $owner = require_auth('customer');
 $savedRestaurants = get_saved_restaurant_ids((int) $owner['owner_id']);
@@ -320,6 +327,9 @@ foreach ($rawItems as $it) {
         'image_url' => $it['image_url'],
         'is_recommended' => (bool) $it['is_recommended'],
         'is_bestseller' => (bool) $it['is_bestseller'],
+        // migration 94, item #17 — see restaurants/menu.php's kdoc.
+        'unit_type' => $it['unit_type'],
+        'unit_quantity' => $it['unit_quantity'] ?? null,
         // The tag the UI shows on every item card, e.g. "from Burger King"
         'restaurant_id' => (int) $it['r_id'],
         'restaurant_name' => $it['r_name'],

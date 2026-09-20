@@ -93,18 +93,49 @@ if ($has('restaurants_view')) {
 }
 
 // ---------- Payouts ----------
+// 2026-09-13 finding (item #14, drill-down reports): this widget used
+// to query restaurant_payments WHERE status = 'pending', which can
+// never match anything — lib/ledger.php's record_settlement() is the
+// only INSERT path into restaurant_payments and it always writes
+// status='verified' directly in the same statement. There is no
+// restaurant-initiated "request a payout" flow anywhere in this
+// codebase (checked: no restaurant app screen, no
+// api/v1/restaurant/payout*.php endpoint — unlike riders, who do have
+// a full self-service request lifecycle via rider_payout_requests /
+// lib/rider_payout.php). Building that equivalent for restaurants is
+// a real, separate feature (new endpoint + restaurant app UI + admin
+// approval queue), not something to invent silently under a "fix the
+// widget" task — flagging for the app owner as its own future item
+// rather than assuming it here.
+//
+// 2026-09-15 fix: until/unless that self-service flow exists, "pending
+// payout" on this platform only has one honest meaning today — money
+// admin already owes a restaurant (per lib/ledger.php's sign
+// convention, current_due < 0) that hasn't been paid out yet via
+// settlements.php's Pay Now. That's the exact same number
+// settlements.php itself already surfaces per-restaurant (sorted by
+// ABS(current_due) DESC) — this just aggregates it for the dashboard,
+// so the widget and the page it links to can never disagree.
 $pendingPayoutsCount = null;
 $pendingPayoutsAmount = null;
 if ($has('payouts_view')) {
     $payoutRow = $db->query(
-        "SELECT COUNT(*) AS c, COALESCE(SUM(amount), 0) AS total
-         FROM restaurant_payments WHERE status = 'pending'"
+        "SELECT COUNT(*) AS c, COALESCE(SUM(-current_due), 0) AS total
+         FROM restaurants WHERE deleted_at IS NULL AND current_due < 0"
     )->fetch();
     $pendingPayoutsCount = (int) $payoutRow['c'];
     $pendingPayoutsAmount = (float) $payoutRow['total'];
 }
 
 $rupees = fn(float $amount): string => '₹' . number_format($amount, 2);
+
+// Item #14 (drill-down reports) — every widget below that links out to
+// orders.php reuses this same string, so a card's number and the list
+// it opens always describe the identical calendar day (server-side
+// "today", same as the CURDATE() the queries above already used —
+// deliberately not JS/browser "today", which could be a different day
+// than the server's for a user in another timezone).
+$today = date('Y-m-d');
 
 $pageTitle = 'Dashboard';
 $activeNav = 'dashboard';
@@ -114,19 +145,19 @@ require __DIR__ . '/_layout_head.php';
     <div class="section">
     <h2 class="section-title">Today</h2>
     <div class="grid">
-        <div class="card stat">
+        <a class="card stat stat-link" href="orders.php?date_from=<?= $today ?>&date_to=<?= $today ?>">
             <div class="value"><?= $ordersToday ?></div>
             <div class="label">Orders today</div>
-        </div>
-        <div class="card stat">
+        </a>
+        <a class="card stat stat-link" href="orders.php?date_from=<?= $today ?>&date_to=<?= $today ?>&status=__completed__">
             <div class="value"><?= $rupees($revenueToday) ?></div>
             <div class="label">Platform revenue today</div>
-            <div class="sub">commission + platform fee</div>
-        </div>
-        <div class="card stat">
+            <div class="sub">commission + platform fee — click to see the underlying orders</div>
+        </a>
+        <a class="card stat stat-link" href="orders.php?date_from=<?= $today ?>&date_to=<?= $today ?>&status=__completed__">
             <div class="value"><?= $rupees($grossToday) ?></div>
             <div class="label">Gross order value today</div>
-        </div>
+        </a>
     </div>
     </div>
     <?php endif; ?>
@@ -174,14 +205,15 @@ require __DIR__ . '/_layout_head.php';
     <div class="section">
     <h2 class="section-title">Payouts</h2>
     <div class="grid">
-        <div class="card stat <?= $pendingPayoutsCount > 0 ? 'warn' : '' ?>">
+        <a class="card stat stat-link <?= $pendingPayoutsCount > 0 ? 'warn' : '' ?>" href="settlements.php">
             <div class="value"><?= $pendingPayoutsCount ?></div>
-            <div class="label">Pending payout requests</div>
-        </div>
-        <div class="card stat">
+            <div class="label">Restaurants awaiting payout</div>
+            <div class="sub">admin owes them, not yet settled — click for the list</div>
+        </a>
+        <a class="card stat stat-link" href="settlements.php">
             <div class="value"><?= $rupees($pendingPayoutsAmount) ?></div>
-            <div class="label">Pending payout amount</div>
-        </div>
+            <div class="label">Total payout amount due</div>
+        </a>
     </div>
     </div>
     <?php endif; ?>

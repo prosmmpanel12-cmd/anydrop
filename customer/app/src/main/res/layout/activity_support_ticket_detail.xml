@@ -1,0 +1,128 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    PENDING_FEATURES_PRIORITY_2026-09-12.md item #5 — ticket thread +
+    reply box. Header shows ticket_code/status/category so the raiser
+    has context without scrolling; reply row pinned to the bottom
+    outside the RecyclerView, same "list above, input pinned below"
+    shape a chat/comment screen needs. Hidden entirely (not just
+    disabled) when the ticket is resolved/closed — see
+    SupportTicketDetailActivity's kdoc for why a closed ticket has
+    nothing to reply into.
+-->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:background="@color/background">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
+        android:padding="16dp"
+        android:background="@color/surface">
+
+        <ImageView
+            android:id="@+id/btnBack"
+            android:layout_width="24dp"
+            android:layout_height="24dp"
+            android:src="@drawable/ic_back"
+            app:tint="@color/text_primary" />
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:layout_marginStart="16dp"
+            android:orientation="vertical">
+
+            <TextView
+                android:id="@+id/ticketCodeText"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:textSize="16sp"
+                android:textStyle="bold"
+                android:textColor="@color/text_primary"
+                tools:text="TKT-260912-A1B2C3" />
+
+            <TextView
+                android:id="@+id/ticketMetaText"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:textSize="12sp"
+                android:textColor="@color/text_secondary"
+                tools:text="Order issue · Open" />
+
+        </LinearLayout>
+
+    </LinearLayout>
+
+    <androidx.recyclerview.widget.RecyclerView
+        android:id="@+id/messagesList"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:clipToPadding="false"
+        android:padding="16dp"
+        tools:listitem="@layout/item_ticket_message" />
+
+    <LinearLayout
+        android:id="@+id/replyRow"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
+        android:padding="12dp"
+        android:background="@color/surface">
+
+        <com.google.android.material.textfield.TextInputLayout
+            android:id="@+id/replyLayout"
+            style="@style/Widget.Anydrop.TextInputLayout"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:hint="@string/support_reply_hint">
+
+            <com.google.android.material.textfield.TextInputEditText
+                android:id="@+id/replyInput"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:paddingTop="14dp"
+                android:paddingBottom="14dp"
+                android:textColor="@color/text_primary"
+                android:textColorHint="@color/text_secondary"
+                android:textSize="14sp" />
+
+        </com.google.android.material.textfield.TextInputLayout>
+
+        <ImageView
+            android:id="@+id/btnSendReply"
+            android:layout_width="44dp"
+            android:layout_height="44dp"
+            android:layout_marginStart="8dp"
+            android:padding="10dp"
+            android:src="@drawable/ic_mail"
+            android:background="@drawable/bg_status_pill"
+            android:backgroundTint="@color/anydrop_primary"
+            app:tint="@android:color/white"
+            android:contentDescription="@string/support_send_reply" />
+
+    </LinearLayout>
+
+    <TextView
+        android:id="@+id/ticketClosedText"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:padding="16dp"
+        android:gravity="center"
+        android:textSize="13sp"
+        android:textColor="@color/text_secondary"
+        android:background="@color/surface"
+        android:visibility="gone"
+        tools:visibility="visible"
+        tools:text="This ticket is resolved. Raise a new ticket if the issue continues." />
+
+</LinearLayout>

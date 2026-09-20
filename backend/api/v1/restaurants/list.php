@@ -37,12 +37,18 @@ require_once __DIR__ . '/../../../lib/geo.php';
 require_once __DIR__ . '/../../../lib/restaurant_status.php';
 require_once __DIR__ . '/../../../lib/restaurant_closures.php';
 require_once __DIR__ . '/../../../lib/settings.php';
+require_once __DIR__ . '/../../../lib/rate_limit_public.php';
 
 header('Access-Control-Allow-Origin: *');
 
 if ($_SERVER['REQUEST_METHOD'] !== 'GET') {
     respond_error('method_not_allowed', 405);
 }
+
+// Security-audit item #3 remainder (migration 90) — see search.php's
+// identical call for the reasoning; same IP-keyed second layer on top
+// of the customer-auth check below.
+rate_limit_check_public('restaurants_list');
 
 $owner = require_auth('customer');
 $savedRestaurants = get_saved_restaurant_ids((int) $owner['owner_id']);

@@ -72,6 +72,15 @@ class ProfileActivity : AppCompatActivity() {
             MenuRow(R.drawable.ic_error, R.string.menu_faqs) {
                 startActivity(Intent(this, FaqsActivity::class.java))
             },
+            // PENDING_FEATURES_PRIORITY_2026-09-12.md item #5 — no
+            // dedicated support/help icon exists in this app's drawable
+            // set yet (same gap this file's header comment already
+            // flags); ic_phone reused as a "contact support" stand-in,
+            // same "reuse an existing icon for now" call ic_bolt made
+            // for Wallet above. Revisit if a dedicated icon is added.
+            MenuRow(R.drawable.ic_phone, R.string.menu_support) {
+                startActivity(Intent(this, SupportTicketsActivity::class.java))
+            },
             MenuRow(R.drawable.ic_star, R.string.menu_rate_us) {
                 RateUsDialog.show(this)
             },

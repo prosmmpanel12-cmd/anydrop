@@ -10,6 +10,7 @@ import com.anydrop.food.data.FavoritesManager
 import com.anydrop.food.databinding.ItemSavedDishBinding
 import com.anydrop.food.network.ApiClient
 import com.anydrop.food.network.FavoriteItem
+import com.anydrop.food.util.UnitLabelFormatter
 
 class SavedDishAdapter(
     private val lifecycleScope: LifecycleCoroutineScope,
@@ -40,10 +41,20 @@ class SavedDishAdapter(
             binding.savedDishVegDot.setBackgroundResource(
                 if (item.isVeg) R.drawable.dot_veg_fill else R.drawable.dot_nonveg_fill
             )
+            // migration 94, item #17 — the format string only has a slot
+            // for a bare price int + restaurant name (no room to also
+            // compose a unit label without changing the string's shape
+            // for every existing user of it), so the unit is appended to
+            // the restaurant-name segment instead: "from Restaurant ·
+            // 500g" reads naturally and needs no string-resource change.
+            // Bare price for the default "piece, no quantity" case (the
+            // overwhelming majority) looks identical to before.
+            val unitLabel = UnitLabelFormatter.formatUnitLabel(item.unitType, item.unitQuantity)
+            val restaurantSegment = item.restaurantName ?: ""
             binding.savedDishPriceAndRestaurant.text = binding.root.context.getString(
                 R.string.dish_price_and_restaurant_format,
                 item.price.toInt(),
-                item.restaurantName ?: ""
+                if (unitLabel != null) "$restaurantSegment · $unitLabel" else restaurantSegment
             )
 
             if (!item.imageUrl.isNullOrBlank()) {

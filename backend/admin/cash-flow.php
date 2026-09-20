@@ -87,6 +87,7 @@ require_once __DIR__ . '/_bootstrap.php';
 require_once __DIR__ . '/../lib/rider_ledger.php';
 require_once __DIR__ . '/../lib/ledger.php';
 require_once __DIR__ . '/../lib/audit.php';
+require_once __DIR__ . '/../lib/admin_area_scope.php';
 
 $admin = admin_require_login();
 admin_require_permission($admin, 'payouts_view');
@@ -97,6 +98,20 @@ $settlementLimit = rider_cod_settlement_limit();
 $csrf = admin_csrf_token();
 $flash = null;
 $flashType = 'success';
+
+// Item #8 continuation (docs/area_cash_management.md §12 "Area Filter
+// Everywhere") — this dashboard sums across every restaurant/rider on
+// the platform, so unlike settlements.php/rider-settlements.php (which
+// filter a per-row list), every SUM/COUNT query below needs its own
+// area-scoped WHERE/JOIN so a scoped admin's totals only ever reflect
+// their own area(s). $scopedAreaIds is null for an unrestricted admin
+// (every query below is unfiltered, unchanged from before this
+// change); for a scoped admin it's the full expanded id set from
+// admin_allowed_area_ids(), reused everywhere rather than re-resolved
+// per section so all of this page's numbers are computed against the
+// exact same area set.
+$scopedAreaIds = admin_allowed_area_ids($db, (int) $admin['id']);
+$isAreaScoped = $scopedAreaIds !== null;
 
 // ============================================================
 // Quick-action POST handling — 2026-09-12 app-owner ask: let admin
@@ -124,7 +139,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $postRiderId = (int) ($_POST['rider_id'] ?? 0);
             $amount = trim((string) ($_POST['amount'] ?? ''));
             $remarks = trim((string) ($_POST['remarks'] ?? '')) ?: null;
-            if (!is_numeric($amount) || (float) $amount <= 0) {
+            $riderAreaStmt = $db->prepare('SELECT service_area_id FROM riders WHERE id = :id LIMIT 1');
+            $riderAreaStmt->execute(['id' => $postRiderId]);
+            $riderAreaRow = $riderAreaStmt->fetch();
+            $riderAreaId = $riderAreaRow && $riderAreaRow['service_area_id'] !== null ? (int) $riderAreaRow['service_area_id'] : null;
+
+            if (!admin_can_access_area($db, (int) $admin['id'], $riderAreaId)) {
+                $flash = 'This rider is outside the area(s) your admin account is scoped to.';
+                $flashType = 'error';
+            } elseif (!is_numeric($amount) || (float) $amount <= 0) {
                 $flash = 'Enter a valid settlement amount.';
                 $flashType = 'error';
             } else {
@@ -144,7 +167,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $direction = $_POST['direction'] ?? '';
             $amount = trim((string) ($_POST['amount'] ?? ''));
             $remarks = trim((string) ($_POST['remarks'] ?? '')) ?: null;
-            if (!is_numeric($amount) || (float) $amount <= 0) {
+            $restAreaStmt = $db->prepare('SELECT area_id FROM restaurants WHERE id = :id LIMIT 1');
+            $restAreaStmt->execute(['id' => $postRestaurantId]);
+            $restAreaRow = $restAreaStmt->fetch();
+            $restAreaId = $restAreaRow && $restAreaRow['area_id'] !== null ? (int) $restAreaRow['area_id'] : null;
+
+            if (!admin_can_access_area($db, (int) $admin['id'], $restAreaId)) {
+                $flash = 'This restaurant is outside the area(s) your admin account is scoped to.';
+                $flashType = 'error';
+            } elseif (!is_numeric($amount) || (float) $amount <= 0) {
                 $flash = 'Enter a valid settlement amount.';
                 $flashType = 'error';
             } elseif (!in_array($direction, ['admin_to_restaurant', 'restaurant_to_admin'], true)) {
@@ -188,11 +219,15 @@ $plRestaurantFilter = isset($_GET['pl_restaurant_id']) && $_GET['pl_restaurant_i
 $payWhere = [];
 $payParams = [];
 if ($fromDate !== '') {
-    $payWhere[] = 'created_at >= :from';
+    // Qualified with rp. — the query below now joins restaurant_payments
+    // (aliased rp) to restaurants for area scoping, and restaurants also
+    // has its own created_at column, so an unqualified name would be
+    // ambiguous the moment that join is active.
+    $payWhere[] = 'rp.created_at >= :from';
     $payParams['from'] = $fromDate . ' 00:00:00';
 }
 if ($toDate !== '') {
-    $payWhere[] = 'created_at <= :to';
+    $payWhere[] = 'rp.created_at <= :to';
     $payParams['to'] = $toDate . ' 23:59:59';
 }
 $payWhereSql = empty($payWhere) ? '' : ('AND ' . implode(' AND ', $payWhere));
@@ -207,6 +242,9 @@ if ($riderSearch !== '') {
     $riderSql .= " AND name LIKE :q";
     $riderParams['q'] = '%' . $riderSearch . '%';
 }
+[$riderScopeSql, $riderScopeParams] = admin_area_scope_sql_filter($db, (int) $admin['id'], 'service_area_id');
+$riderSql .= $riderScopeSql;
+$riderParams = array_merge($riderParams, $riderScopeParams);
 $riderSql .= " ORDER BY cod_cash_held DESC, name";
 $riderStmt = $db->prepare($riderSql);
 $riderStmt->execute($riderParams);
@@ -260,12 +298,14 @@ unset($r);
 // every restaurant_due_ledger row) — summing it directly here can
 // never disagree with what settlements.php's own list mode shows,
 // unlike re-deriving from individual entry_type rows a second time.
-$dueTotalsStmt = $db->query(
+[$dueScopeSql, $dueScopeParams] = admin_area_scope_sql_filter($db, (int) $admin['id'], 'area_id');
+$dueTotalsStmt = $db->prepare(
     "SELECT
         COALESCE(SUM(CASE WHEN current_due < 0 THEN -current_due ELSE 0 END), 0) AS total_payable_to_restaurants,
         COALESCE(SUM(CASE WHEN current_due > 0 THEN current_due ELSE 0 END), 0) AS total_due_from_restaurants
-     FROM restaurants WHERE deleted_at IS NULL"
+     FROM restaurants WHERE deleted_at IS NULL $dueScopeSql"
 );
+$dueTotalsStmt->execute($dueScopeParams);
 $dueTotals = $dueTotalsStmt->fetch();
 $totalPayableToRestaurants = (float) $dueTotals['total_payable_to_restaurants'];
 $totalDueFromRestaurants = (float) $dueTotals['total_due_from_restaurants'];
@@ -276,21 +316,41 @@ $totalDueFromRestaurants = (float) $dueTotals['total_due_from_restaurants'];
 // without leaving this page. current_due sign convention (doc 19 §6):
 // positive = restaurant owes admin (COD commission piled up), negative
 // = admin owes restaurant (online-order payouts not yet paid out).
-$restaurantsWithDueStmt = $db->query(
+$restaurantsWithDueStmt = $db->prepare(
     "SELECT id, name, current_due FROM restaurants
-     WHERE deleted_at IS NULL AND current_due <> 0
+     WHERE deleted_at IS NULL AND current_due <> 0 $dueScopeSql
      ORDER BY ABS(current_due) DESC, name LIMIT 200"
 );
+$restaurantsWithDueStmt->execute($dueScopeParams);
 $restaurantsWithDue = $restaurantsWithDueStmt->fetchAll();
 
+// Item #8 — restaurant_payments has no area_id of its own, so scoping
+// this needs a join to restaurants rather than the plain
+// admin_area_scope_sql_filter() helper (which assumes the target
+// column lives directly on the table being queried). Re-resolves the
+// same $scopedAreaIds computed once up top rather than re-deriving.
+$paidScopeJoin = '';
+$paidScopeSql = '';
+$paidScopeParams = [];
+if ($scopedAreaIds !== null) {
+    $paidScopeJoin = 'JOIN restaurants rp_r ON rp_r.id = rp.restaurant_id';
+    $placeholders = [];
+    foreach (array_values($scopedAreaIds) as $i => $aid) {
+        $key = "paid_scope_$i";
+        $placeholders[] = ":$key";
+        $paidScopeParams[$key] = $aid;
+    }
+    $paidScopeSql = 'AND rp_r.area_id IN (' . implode(',', $placeholders) . ')';
+}
 $paidStmt = $db->prepare(
     "SELECT
-        COALESCE(SUM(CASE WHEN direction = 'admin_to_restaurant' THEN amount ELSE 0 END), 0) AS paid_to_restaurants,
-        COALESCE(SUM(CASE WHEN direction = 'restaurant_to_admin' THEN amount ELSE 0 END), 0) AS received_from_restaurants
-     FROM restaurant_payments
-     WHERE status = 'verified' $payWhereSql"
+        COALESCE(SUM(CASE WHEN rp.direction = 'admin_to_restaurant' THEN rp.amount ELSE 0 END), 0) AS paid_to_restaurants,
+        COALESCE(SUM(CASE WHEN rp.direction = 'restaurant_to_admin' THEN rp.amount ELSE 0 END), 0) AS received_from_restaurants
+     FROM restaurant_payments rp
+     $paidScopeJoin
+     WHERE rp.status = 'verified' $payWhereSql $paidScopeSql"
 );
-$paidStmt->execute($payParams);
+$paidStmt->execute(array_merge($payParams, $paidScopeParams));
 $paidTotals = $paidStmt->fetch();
 $paidToRestaurants = (float) $paidTotals['paid_to_restaurants'];
 $receivedFromRestaurants = (float) $paidTotals['received_from_restaurants'];
@@ -314,23 +374,40 @@ $receivedFromRestaurants = (float) $paidTotals['received_from_restaurants'];
 $revenueWhere = [];
 $revenueParams = [];
 if ($fromDate !== '') {
-    $revenueWhere[] = 'created_at >= :rev_from';
+    $revenueWhere[] = 'o.created_at >= :rev_from';
     $revenueParams['rev_from'] = $fromDate . ' 00:00:00';
 }
 if ($toDate !== '') {
-    $revenueWhere[] = 'created_at <= :rev_to';
+    $revenueWhere[] = 'o.created_at <= :rev_to';
     $revenueParams['rev_to'] = $toDate . ' 23:59:59';
 }
 $revenueWhereSql = empty($revenueWhere) ? '' : ('AND ' . implode(' AND ', $revenueWhere));
+
+// Item #8 — same join-for-scoping shape as $paidStmt above: orders has
+// no area_id of its own, so scope via the restaurant it belongs to.
+$revenueScopeJoin = '';
+$revenueScopeSql = '';
+$revenueScopeParams = [];
+if ($scopedAreaIds !== null) {
+    $revenueScopeJoin = 'JOIN restaurants o_r ON o_r.id = o.restaurant_id';
+    $placeholders = [];
+    foreach (array_values($scopedAreaIds) as $i => $aid) {
+        $key = "rev_scope_$i";
+        $placeholders[] = ":$key";
+        $revenueScopeParams[$key] = $aid;
+    }
+    $revenueScopeSql = 'AND o_r.area_id IN (' . implode(',', $placeholders) . ')';
+}
 $revenueStmt = $db->prepare(
     "SELECT
-        COALESCE(SUM(grand_total), 0) AS total_order_revenue,
-        COALESCE(SUM(commission_amount), 0) AS total_commission_taken,
-        COALESCE(SUM(grand_total - commission_amount), 0) AS total_net_to_restaurants
-     FROM orders
-     WHERE status = 'delivered' $revenueWhereSql"
+        COALESCE(SUM(o.grand_total), 0) AS total_order_revenue,
+        COALESCE(SUM(o.commission_amount), 0) AS total_commission_taken,
+        COALESCE(SUM(o.grand_total - o.commission_amount), 0) AS total_net_to_restaurants
+     FROM orders o
+     $revenueScopeJoin
+     WHERE o.status = 'delivered' $revenueWhereSql $revenueScopeSql"
 );
-$revenueStmt->execute($revenueParams);
+$revenueStmt->execute(array_merge($revenueParams, $revenueScopeParams));
 $revenueTotals = $revenueStmt->fetch();
 $totalOrderRevenue = (float) $revenueTotals['total_order_revenue'];
 $totalCommissionTaken = (float) $revenueTotals['total_commission_taken'];
@@ -359,6 +436,27 @@ if ($plRestaurantFilter !== null) {
     $plWhere[] = 'pl.restaurant_id = :pl_rid';
     $plParams['pl_rid'] = $plRestaurantFilter;
 }
+
+// Item #8 — platform_ledger.restaurant_id is nullable (some entries,
+// e.g. manual_adjustment, aren't tied to any restaurant); a scoped
+// admin doesn't see those either, same "can't prove an unassigned row
+// is in-scope" rule as everywhere else in this feature. The area
+// condition below is folded into the same $plWhere/$plWhereSql this
+// file already builds and reuses for BOTH $plTotalsStmt and
+// $plEntriesStmt further down — both queries LEFT JOIN restaurants as
+// alias `r` (plEntriesStmt already did, for restaurant_name; added the
+// same join to $plTotalsStmt below so the two share one alias and one
+// WHERE fragment, rather than drifting to different scoping logic for
+// the totals vs. the entries list they're supposed to summarize).
+if ($scopedAreaIds !== null) {
+    $placeholders = [];
+    foreach (array_values($scopedAreaIds) as $i => $aid) {
+        $key = "pl_scope_$i";
+        $placeholders[] = ":$key";
+        $plParams[$key] = $aid;
+    }
+    $plWhere[] = 'r.area_id IN (' . implode(',', $placeholders) . ')';
+}
 $plWhereSql = empty($plWhere) ? '' : ('WHERE ' . implode(' AND ', $plWhere));
 
 $plTotalsStmt = $db->prepare(
@@ -366,20 +464,44 @@ $plTotalsStmt = $db->prepare(
         COALESCE(SUM(CASE WHEN entry_type IN ('customer_payment_in','restaurant_settlement_in') THEN amount ELSE 0 END), 0) AS total_in,
         COALESCE(SUM(CASE WHEN entry_type IN ('restaurant_payout_out','refund_out') THEN ABS(amount) ELSE 0 END), 0) AS total_out,
         COALESCE(SUM(CASE WHEN entry_type = 'platform_revenue' THEN amount ELSE 0 END), 0) AS total_revenue
-     FROM platform_ledger pl $plWhereSql"
+     FROM platform_ledger pl
+     LEFT JOIN restaurants r ON r.id = pl.restaurant_id
+     $plWhereSql"
 );
 $plTotalsStmt->execute($plParams);
 $plTotals = $plTotalsStmt->fetch();
 $plTotalIn = (float) $plTotals['total_in'];
 $plTotalOut = (float) $plTotals['total_out'];
-$plNetBalanceHeld = round($plTotalIn - $plTotalOut, 2);
 $plTotalRevenue = (float) $plTotals['total_revenue'];
 
-// Reconciliation: unchanged from platform-ledger.php — always
-// whole-platform/live, ignores the date filter above on purpose.
-$plOwedOutStmt = $db->query(
-    "SELECT COALESCE(SUM(current_due), 0) AS negative_total FROM restaurants WHERE current_due < 0 AND deleted_at IS NULL"
+// FIX (2026-09-12): platform_ledger only ever gets a 'customer_payment_in'
+// row for ONLINE/UPI orders (record_paid_order_ledger_entries()) — a COD
+// order's cash never touches platform_ledger at all. That cash instead
+// shows up as rider_cod_ledger 'settlement_to_admin' rows once a rider
+// deposits it (Section 1 above, $totalDepositedAll). Meanwhile
+// restaurants.current_due (below, $plExpectedHeld) goes negative for
+// BOTH COD and online orders the moment they're delivered — before any
+// rider has necessarily deposited that COD cash yet. Leaving
+// $totalDepositedAll out of "Net Balance Held" was comparing "all cash
+// admin should ever end up holding" against "only the online-order slice
+// of cash admin has actually received so far", which is what produced a
+// mismatch that had nothing to do with a real accounting error — it just
+// undercounted cash admin already has. Adding it here makes both sides
+// count the same thing: total real cash admin currently holds.
+$plNetBalanceHeld = round($plTotalIn + $totalDepositedAll - $plTotalOut, 2);
+
+// Reconciliation: unchanged from platform-ledger.php in every way
+// except area scoping — still whole-platform/live and still ignores
+// the date filter above on purpose, but for a scoped admin this now
+// checks their area(s) against $plNetBalanceHeld's own now-scoped
+// total (via $dueScopeSql, the same restaurants.area_id filter Section
+// 2 built above) rather than comparing a scoped total against an
+// unscoped one, which would show a permanent, meaningless "mismatch"
+// for every scoped admin.
+$plOwedOutStmt = $db->prepare(
+    "SELECT COALESCE(SUM(current_due), 0) AS negative_total FROM restaurants WHERE current_due < 0 AND deleted_at IS NULL $dueScopeSql"
 );
+$plOwedOutStmt->execute($dueScopeParams);
 $plExpectedHeld = round(-1 * (float) $plOwedOutStmt->fetch()['negative_total'], 2);
 $plReconciliationDiff = round($plNetBalanceHeld - $plExpectedHeld, 2);
 $plReconciliationOk = abs($plReconciliationDiff) < 0.5;
@@ -394,7 +516,12 @@ $plEntriesStmt = $db->prepare(
 $plEntriesStmt->execute($plParams);
 $plEntries = $plEntriesStmt->fetchAll();
 
-$plRestaurantOptions = $db->query('SELECT id, name FROM restaurants WHERE deleted_at IS NULL ORDER BY name')->fetchAll();
+$plRestaurantOptionsSql = 'SELECT id, name FROM restaurants WHERE deleted_at IS NULL';
+[$plOptScopeSql, $plOptScopeParams] = admin_area_scope_sql_filter($db, (int) $admin['id'], 'area_id');
+$plRestaurantOptionsSql .= $plOptScopeSql . ' ORDER BY name';
+$plRestaurantOptionsStmt = $db->prepare($plRestaurantOptionsSql);
+$plRestaurantOptionsStmt->execute($plOptScopeParams);
+$plRestaurantOptions = $plRestaurantOptionsStmt->fetchAll();
 
 $pageTitle = 'Cash Flow';
 $activeNav = 'cash_flow';
@@ -406,6 +533,9 @@ require __DIR__ . '/_layout_head.php';
     <h2>Cash Flow</h2>
     <p class="muted">Three separate money flows, shown one after another but never merged into one number: rider-collected COD cash (Customer &rarr; Rider &rarr; Admin), restaurant commission/payout settlement, and the admin's own UPIPE merchant-account balance. All three read straight from the same ledger tables <a href="rider-settlements.php">Rider Settlements</a>' Record Settlement, <a href="settlements.php">Settlements</a>' Pay Now, and every refund/payout/withdrawal flow already write to — recording anything anywhere in the admin panel updates these numbers immediately, no separate step. The quick "Settle" / "Pay Now" buttons below write through those same functions, so acting from this page updates every number on it the moment it reloads — no separate sync step.</p>
     <p class="muted"><strong>What "outstanding balance" means here:</strong> for a <em>rider</em>, it's COD cash they collected from customers and are still physically holding — <code>Cash Currently Held</code> — which they owe back to admin. For a <em>restaurant</em>, <code>current_due</code> is a running, signed balance: positive means the restaurant owes admin (COD-order commission that built up), negative means admin owes the restaurant (payouts for online-paid orders not yet sent). Neither is late/overdue by default — it's simply "not yet settled"; a rider only turns red when they cross the ₹<?= admin_escape(number_format($settlementLimit, 2)) ?> hold limit above.</p>
+    <?php if ($isAreaScoped): ?>
+        <p class="muted">🔒 Your admin account is area-scoped — every figure and list on this page reflects only your assigned area(s), not the whole platform.</p>
+    <?php endif; ?>
 </div>
 
 <h2 style="margin:24px 0 8px;">Rider COD Cash</h2>
@@ -524,11 +654,33 @@ require __DIR__ . '/_layout_head.php';
 </div>
 
 <p class="muted" style="margin:16px 0 -4px;">Order revenue for the period below (delivered orders only) — "kitna payment aaya, commission kitna tha, restaurants ke paas kitna aayega". A different question from the running-balance totals above: those are "what's owed right now, all-time"; these are "how much business happened in this window". Same delivered-orders definition <a href="settlements.php">Settlements</a> and each restaurant's own Statement screen use, so all three agree.</p>
+<?php
+// Item #14 (drill-down reports) — same delivered-only, same-date-range
+// query orders.php's own status=delivered filter runs, so clicking
+// through always lands on exactly the orders these three totals were
+// summed from. Only offered if this admin also holds orders_view
+// (payouts_view, which gates this whole page, doesn't imply it) —
+// otherwise orders.php would just 403 them.
+$revenueDrillHref = null;
+if (admin_has_permission((int) $admin['id'], 'orders_view')) {
+    $revenueDrillParams = ['status' => 'delivered'];
+    if ($fromDate !== '') { $revenueDrillParams['date_from'] = $fromDate; }
+    if ($toDate !== '') { $revenueDrillParams['date_to'] = $toDate; }
+    $revenueDrillHref = 'orders.php?' . http_build_query($revenueDrillParams);
+}
+?>
 <div class="grid">
+    <?php if ($revenueDrillHref !== null): ?>
+    <a class="card stat stat-link" href="<?= admin_escape($revenueDrillHref) ?>"><div class="value">₹<?= admin_escape(number_format($totalOrderRevenue, 2)) ?></div><div class="label">Order Revenue <?= ($fromDate !== '' || $toDate !== '') ? 'This Period' : 'All Time' ?></div></a>
+    <a class="card stat stat-link" href="<?= admin_escape($revenueDrillHref) ?>"><div class="value">₹<?= admin_escape(number_format($totalCommissionTaken, 2)) ?></div><div class="label">Commission Taken <?= ($fromDate !== '' || $toDate !== '') ? 'This Period' : 'All Time' ?></div></a>
+    <a class="card stat stat-link" href="<?= admin_escape($revenueDrillHref) ?>"><div class="value">₹<?= admin_escape(number_format($totalNetToRestaurants, 2)) ?></div><div class="label">Net to Restaurants <?= ($fromDate !== '' || $toDate !== '') ? 'This Period' : 'All Time' ?></div></a>
+    <?php else: ?>
     <div class="card stat"><div class="value">₹<?= admin_escape(number_format($totalOrderRevenue, 2)) ?></div><div class="label">Order Revenue <?= ($fromDate !== '' || $toDate !== '') ? 'This Period' : 'All Time' ?></div></div>
     <div class="card stat"><div class="value">₹<?= admin_escape(number_format($totalCommissionTaken, 2)) ?></div><div class="label">Commission Taken <?= ($fromDate !== '' || $toDate !== '') ? 'This Period' : 'All Time' ?></div></div>
     <div class="card stat"><div class="value">₹<?= admin_escape(number_format($totalNetToRestaurants, 2)) ?></div><div class="label">Net to Restaurants <?= ($fromDate !== '' || $toDate !== '') ? 'This Period' : 'All Time' ?></div></div>
+    <?php endif; ?>
 </div>
+
 
 <div class="card">
     <form method="get" class="filter-row">

@@ -125,6 +125,13 @@ class AccountFragment : Fragment() {
             startActivity(Intent(requireContext(), com.anydrop.restaurant.ui.statement.StatementActivity::class.java))
         }
 
+        // Support Tickets (PENDING_FEATURES_PRIORITY_2026-09-12.md item
+        // #5, this session) — same one-line row-launch pattern as the
+        // rows above.
+        binding.btnSupportRow.setOnClickListener {
+            startActivity(Intent(requireContext(), com.anydrop.restaurant.ui.support.SupportTicketsActivity::class.java))
+        }
+
         // Staff Management (doc 71, migration 63, PENDING.md item 3) —
         // row is gone by default in fragment_account.xml and only shown
         // here for an owner session; canManageStaff() is the same

@@ -107,6 +107,12 @@ class MainActivity : AppCompatActivity() {
 
         startOrderPollingService()
 
+        // PENDING_FEATURES_PRIORITY_2026-09-12.md item #6 — in-app
+        // broadcast popup. Same "once per app start" placement/reasoning
+        // as the Customer app's HomeActivity equivalent; fire-and-forget,
+        // no error UI on a failed fetch.
+        checkForBroadcastPopup()
+
         binding.restaurantNameText.text = tokenManager.getRestaurantName().orEmpty()
 
         binding.bottomNav.setOnItemSelectedListener { item ->
@@ -230,6 +236,28 @@ class MainActivity : AppCompatActivity() {
         // POST_NOTIFICATIONS requirement on some OS versions/OEM skins)
         // doesn't depend on it; only the new-order alert notification does.
         OrderPollingService.start(this)
+    }
+
+    /**
+     * PENDING_FEATURES_PRIORITY_2026-09-12.md item #6 — fetches this
+     * restaurant's newest broadcast and shows it if it's newer than
+     * whatever TokenManager last recorded as seen. Same write-then-show
+     * ordering as the Customer app's HomeActivity equivalent, for the
+     * same reason (a process death mid-popup can't cause a reshow).
+     */
+    private fun checkForBroadcastPopup() {
+        lifecycleScope.launch {
+            try {
+                val broadcast = api.getLatestBroadcast().body()?.data?.broadcast ?: return@launch
+                if (broadcast.id > tokenManager.getLastSeenBroadcastId()) {
+                    tokenManager.setLastSeenBroadcastId(broadcast.id)
+                    com.anydrop.restaurant.ui.common.BroadcastPopupDialog.newInstance(broadcast)
+                        .show(supportFragmentManager, "broadcast_popup")
+                }
+            } catch (e: Exception) {
+                // Silent — see this call site's own comment in onCreate().
+            }
+        }
     }
 
     private fun showFragment(fragment: Fragment) {

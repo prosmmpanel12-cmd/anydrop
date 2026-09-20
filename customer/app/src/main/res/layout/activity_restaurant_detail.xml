@@ -379,15 +379,19 @@
                         android:src="@drawable/ic_offer_tag"
                         app:tint="@color/offer_fg" />
 
-                    <TextView
+                    <!-- Item #22 follow-up (2026-09-19) — was a plain
+                         TextView showing a static "N offers" string;
+                         now an OfferStripCarouselView that shows each
+                         live offer's own title/description in turn
+                         when there's more than one (see that class's
+                         kdoc), falling back to a single static line
+                         with exactly 1 offer, same as before. -->
+                    <com.anydrop.food.ui.common.OfferStripCarouselView
                         android:id="@+id/detailOffersCount"
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
-                        android:layout_marginStart="6dp"
-                        android:textSize="13sp"
-                        android:textStyle="bold"
-                        android:textColor="@color/offer_fg" />
+                        android:layout_marginStart="6dp" />
 
                     <ImageView
                         android:layout_width="18dp"
@@ -479,6 +483,39 @@
 
         </LinearLayout>
     </androidx.core.widget.NestedScrollView>
+
+    <!-- Item #20 — pinned copy of the category tab bar. The real one
+         (categoryTabsScroll, above) lives INSIDE the NestedScrollView so it
+         scrolls away with the page; once it has, this one takes over at the
+         top of the scroll area so the "which category am I in" highlight is
+         still visible while browsing a long menu (the Zomato/Swiggy
+         behaviour). A second row rather than reparenting the first, so
+         buildCategoryTabs()/jumpToCategory() keep working unchanged.
+         Shown/hidden and kept in sync by RestaurantDetailActivity's
+         scroll listener — never visible on its own. -->
+    <HorizontalScrollView
+        android:id="@+id/categoryTabsPinnedScroll"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:background="@color/background"
+        android:elevation="3dp"
+        android:scrollbars="none"
+        android:visibility="gone"
+        app:layout_constraintTop_toBottomOf="@id/coverFrame"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintEnd_toEndOf="parent">
+
+        <com.google.android.material.chip.ChipGroup
+            android:id="@+id/categoryTabsPinnedGroup"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="12dp"
+            android:layout_marginTop="6dp"
+            android:layout_marginBottom="6dp"
+            app:chipSpacingHorizontal="8dp"
+            app:singleLine="true" />
+
+    </HorizontalScrollView>
 
     <com.google.android.material.floatingactionbutton.FloatingActionButton
         android:id="@+id/btnMenuJump"

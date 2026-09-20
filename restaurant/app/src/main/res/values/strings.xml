@@ -476,6 +476,29 @@
     <!-- Restaurant Bank Details (PENDING.md §15, migration 59) -->
     <string name="account_row_bank_details">Bank Details</string>
     <string name="account_row_statement">Statement</string>
+    <string name="account_row_support">Help &amp; Support</string>
+
+    <!-- PENDING_FEATURES_PRIORITY_2026-09-12.md item #5 — Support Ticket
+         System, Restaurant entry point (backend + Android, this session) -->
+    <string name="support_tickets_title">My Tickets</string>
+    <string name="support_tickets_empty">You haven\'t raised any tickets yet</string>
+    <string name="support_raise_ticket_title">Raise a Ticket</string>
+    <string name="support_category_hint">Category</string>
+    <string name="support_order_id_hint">Order number (optional)</string>
+    <string name="support_subject_hint">Subject (optional)</string>
+    <string name="support_description_hint">Describe the issue</string>
+    <string name="support_submit_ticket">Submit Ticket</string>
+    <string name="support_reply_hint">Type a message</string>
+    <string name="support_send_reply">Send reply</string>
+
+    <!-- PENDING_FEATURES_PRIORITY_2026-09-12.md item #6 — in-app
+         broadcast popup -->
+    <string name="broadcast_close">Close</string>
+    <string name="broadcast_learn_more">Learn more</string>
+    <string name="ticket_status_open">Open</string>
+    <string name="ticket_status_in_progress">In Progress</string>
+    <string name="ticket_status_resolved">Resolved</string>
+    <string name="ticket_status_closed">Closed</string>
 
     <!-- Statement screen (Deep Plan Phase 2) -->
     <string name="statement_title">Statement</string>
@@ -521,6 +544,9 @@
     <string name="bank_details_empty_state">No bank details on file yet. Add your account details so we can pay you out.</string>
     <string name="bank_account_number_masked_label">Current account on file</string>
     <string name="hint_min_order_amount">Minimum order amount (₹)</string>
+    <!-- Migration 95 (item #28, 2026-09-19). -->
+    <string name="label_waives_packing_charge">Free packaging for customers</string>
+    <string name="hint_waives_packing_charge">When on, your customers are never charged the packaging fee on their bill. Shown as \"No packaging charges\" on your restaurant page.</string>
     <string name="hint_profile_description">Description (optional)</string>
     <string name="label_hours">Hours</string>
     <string name="label_opening_time">Opening time</string>
@@ -599,11 +625,6 @@
     <!-- Pickup OTP (2026-09-11, migration 83) -->
     <string name="pickup_otp_label">Pickup code</string>
     <string name="pickup_otp_hint">Share this with the rider when they arrive</string>
-    <string name="btn_resend_pickup_otp">Resend</string>
-    <string name="pickup_otp_resend_countdown">Resend in %1$ds</string>
-    <string name="pickup_otp_resend_sent">Pickup code resent to the rider and your email</string>
-    <string name="pickup_otp_resend_cooldown_message">Please wait before resending again</string>
-    <string name="pickup_otp_resend_failed">Couldn\'t resend the pickup code</string>
 
     <!-- Order Management small addition — prep-time select on Accept
          (docs/18_Restaurant_App_Full_Scope_And_Rating_System.md, Order
@@ -618,8 +639,18 @@
     <string name="hint_category_name">Category name (e.g. Starters)</string>
     <string name="hint_item_name">Item name</string>
     <string name="hint_item_price">Price (₹)</string>
+    <!-- migration 94, item #17 -->
+    <string name="hint_item_unit_type">Sold as</string>
+    <string name="hint_item_unit_quantity">Qty (e.g. 500)</string>
     <string name="hint_item_description">Description (optional)</string>
     <string name="label_veg">Veg</string>
+    <!-- Item #22 (2026-09-19) — bestseller/spicy/kids-choice/discount,
+         previously only ever set by a demo cron, now restaurant-set. -->
+    <string name="label_item_highlights">Highlights</string>
+    <string name="label_bestseller">Bestseller</string>
+    <string name="label_spicy">Spicy</string>
+    <string name="label_kids_choice">Kids\' Choice</string>
+    <string name="hint_item_discount_percent">Discount percent (optional)</string>
     <string name="label_item_availability_timing">Availability timing (optional)</string>
     <string name="label_item_availability_timing_hint">Leave blank for always-available. Set both to limit ordering to a daily window (e.g. a breakfast item, 7:00-11:00).</string>
     <string name="hint_item_available_from">Available from</string>

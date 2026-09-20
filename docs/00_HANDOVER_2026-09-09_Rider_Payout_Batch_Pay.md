@@ -14,7 +14,7 @@ batch can't share a single UTR across N different riders.
 
 ## ✅ DONE — Batch approve + batch process (each rider keeps own reference/screenshot)
 
-**New migration** `backend/sql/76_migration_rider_payout_batch.sql`:
+**New migration** `backend/sql/76b_migration_rider_payout_batch.sql`:
 - `rider_payout_requests` gains `payout_screenshot_url` (optional,
   same convention as `restaurant_payments.screenshot_url`) and
   `payout_batch_id` (nullable grouping tag, NOT a foreign key to any
@@ -90,12 +90,12 @@ sitting in the `rider_payout_requests` table, same distinction the
 file's own kdoc already drew before this session.
 
 Only brace/paren-balance checks run (no PHP CLI in this sandbox, same
-standing limitation as every session on this track) — **migration 76
+standing limitation as every session on this track) — **migration 76b
 needs to be run, then a real click-through test**, specifically:
 
 ## Suggested order for whoever continues
 
-1. Run migration 76.
+1. Run migration 76b.
 2. Live test: create 2-3 rider payout requests (via the rider app) →
    on this admin page, checkbox-select them while `requested` → Approve
    Selected → checkbox-select the now-`approved` rows → Batch Process

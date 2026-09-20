@@ -30,6 +30,17 @@
  *   orders-accept, orders-reject), so a stale offer never lives past the
  *   next time *any* rider touches the API — worst case it lingers a few
  *   seconds longer than expires_at if the app is idle, not indefinitely.
+ *
+ * Item #7b addendum (2026-09-13): "a rider with any active order is
+ * excluded outright" is no longer true. A rider may now be eligible for
+ * a second/third order (up to `rider_max_active_orders`, app-owner
+ * decision: 3) if every one of their current active orders' restaurants
+ * is within `rider_multi_order_radius_meters` (area-overridable, see
+ * rider_multi_order_limit.php) of the new order's restaurant. This does
+ * NOT touch the double-accept race safety above — that guard is the
+ * atomic `WHERE status='ready' AND rider_id IS NULL` UPDATE in
+ * orders-accept.php, which holds regardless of how many riders a given
+ * order gets offered to or how many orders any one rider is carrying.
  */
 
 require_once __DIR__ . '/../config/database.php';
@@ -38,12 +49,99 @@ require_once __DIR__ . '/settings.php';
 require_once __DIR__ . '/notifications.php';
 require_once __DIR__ . '/orders.php';
 require_once __DIR__ . '/rider_cod_limit.php';
+require_once __DIR__ . '/rider_multi_order_limit.php';
+
+/**
+ * Every order a rider currently has "in flight"
+ * (rider_assigned/picked_up/out_for_delivery), with that order's
+ * restaurant coordinates — the input the multi-order radius check
+ * (item #7b) needs. Pulled into its own function since both
+ * find_eligible_riders() (system-offered candidates) and
+ * orders-accept.php's browse-and-accept path (item #7a) need the
+ * exact same "is this rider currently over the radius/cap" answer for
+ * the same reason `rider_multi_order_limit.php`'s header gives for
+ * sharing its resolver.
+ *
+ * @return array<int, array{order_id:int, restaurant_id:int, latitude:?float, longitude:?float}>
+ */
+function get_rider_active_orders(PDO $db, int $riderId): array
+{
+    $stmt = $db->prepare(
+        "SELECT o.id AS order_id, o.restaurant_id, r.latitude, r.longitude
+         FROM orders o
+         JOIN restaurants r ON r.id = o.restaurant_id
+         WHERE o.rider_id = :rider_id
+           AND o.status IN ('rider_assigned','picked_up','out_for_delivery')"
+    );
+    $stmt->execute(['rider_id' => $riderId]);
+    return $stmt->fetchAll();
+}
+
+/**
+ * Item #7b — "excluded UNLESS every one of the rider's current active
+ * orders' restaurants is within `<setting>` meters of THIS order's
+ * restaurant." Also enforces the flat `rider_max_active_orders` hard
+ * cap (app-owner decision 2026-09-13: 3) before even looking at
+ * distance — a rider already at the cap is never eligible for another
+ * order regardless of how close it is.
+ *
+ * A rider with zero active orders always passes (nothing to compare
+ * against) — this function only ever adds restrictions on TOP of a
+ * rider's very first order, it never blocks it.
+ *
+ * @param array{latitude:?float, longitude:?float} $newRestaurant
+ */
+function is_rider_eligible_for_multi_order(
+    PDO $db,
+    int $riderId,
+    array $newRestaurant,
+    ?int $riderAreaId
+): bool {
+    $activeOrders = get_rider_active_orders($db, $riderId);
+    if (empty($activeOrders)) {
+        return true;
+    }
+
+    if (count($activeOrders) >= get_rider_max_active_orders()) {
+        return false;
+    }
+
+    if ($newRestaurant['latitude'] === null || $newRestaurant['longitude'] === null) {
+        // No coordinates to compare against — same "can't rank/can't
+        // clear it" caution find_eligible_riders() already takes for a
+        // restaurant with no coordinates at all.
+        return false;
+    }
+
+    $radiusMeters = get_effective_rider_multi_order_radius_meters($db, $riderAreaId)['radius_meters'];
+    $radiusKm = $radiusMeters / 1000;
+
+    foreach ($activeOrders as $active) {
+        if ($active['latitude'] === null || $active['longitude'] === null) {
+            return false; // can't clear a radius check against an unknown point
+        }
+        $distance = haversine_km(
+            (float) $newRestaurant['latitude'],
+            (float) $newRestaurant['longitude'],
+            (float) $active['latitude'],
+            (float) $active['longitude']
+        );
+        if ($distance > $radiusKm) {
+            return false; // this one active order alone breaks the "every one" rule
+        }
+    }
+
+    return true;
+}
 
 /**
  * Finds eligible online riders for an order's restaurant, nearest first.
  * Excludes any rider who already has an offered/accepted/rejected/expired
  * assignment row for THIS order (so a sweep never re-offers the same
  * rider twice on the same order).
+ *
+ * As of item #7b, a rider with an active order is no longer excluded
+ * outright — see is_rider_eligible_for_multi_order() above.
  *
  * @return array<int, array{rider_id:int, distance_km:float}>
  */
@@ -70,11 +168,6 @@ function find_eligible_riders(PDO $db, array $order): array
               AND r.last_lat IS NOT NULL AND r.last_lng IS NOT NULL
               AND r.last_location_at IS NOT NULL
               AND r.last_location_at >= (NOW() - INTERVAL :freshness SECOND)
-              AND NOT EXISTS (
-                  SELECT 1 FROM orders o
-                  WHERE o.rider_id = r.id
-                    AND o.status IN ('rider_assigned','picked_up','out_for_delivery')
-              )
               AND NOT EXISTS (
                   SELECT 1 FROM rider_order_assignments a
                   WHERE a.order_id = :order_id AND a.rider_id = r.id
@@ -106,6 +199,12 @@ function find_eligible_riders(PDO $db, array $order): array
                 continue; // deep-plan §4.1 item 8 — COD cash-held limit, area-wise as of Phase 4
             }
         }
+
+        $riderAreaId = $row['service_area_id'] !== null ? (int) $row['service_area_id'] : null;
+        if (!is_rider_eligible_for_multi_order($db, (int) $row['id'], $rest, $riderAreaId)) {
+            continue; // item #7b — at the active-order cap, or an active order is out of radius
+        }
+
         $distance = haversine_km(
             (float) $rest['latitude'],
             (float) $rest['longitude'],
@@ -184,6 +283,126 @@ function dispatch_next_candidate(PDO $db, int $orderId): bool
     );
 
     return true;
+}
+
+/**
+ * App-owner ask (2026-09-12): "agar rider online nahi hai to 5 min baad
+ * wapis try karo, aur pending order ka restaurant+admin ko notification
+ * bhejo" — a 'ready' order that had ZERO eligible riders at dispatch
+ * time (see dispatch_next_candidate()'s empty-candidates branch above)
+ * was otherwise stuck forever: nothing ever looked at it again unless a
+ * NEW order came in for the same restaurant, or an admin noticed the
+ * no_riders_available note in that order's status history by hand.
+ *
+ * This retries every such stuck order, same opportunistic-sweep pattern
+ * as expire_stale_offers() — no cron/worker on this hosting (see file
+ * header), so it piggybacks on the rider app's own poll instead of
+ * needing a separate scheduled hit. Called right after
+ * expire_stale_offers() at the top of orders-available.php, so it runs
+ * on every rider's poll, which in practice means at least every few
+ * seconds while any rider is online.
+ *
+ * "5 min baad" is measured from the LAST time this order was actually
+ * attempted — either its most recent rider_order_assignments row, or
+ * ready_at itself if it never got a single candidate on the very first
+ * try. Re-checking on every poll but only ever acting once the retry
+ * interval has actually elapsed keeps this cheap (one query when
+ * nothing is due) and keeps it from hammering find_eligible_riders()
+ * every few seconds for an order that just failed dispatch a moment ago.
+ */
+function retry_unassigned_orders(PDO $db): void
+{
+    $retrySeconds = (int) get_setting('rider_assignment_retry_seconds', 300);
+
+    // Every 'ready' order that currently has no open ('offered') offer —
+    // i.e. dispatch_next_candidate() ran and came up empty, or was never
+    // called with a result. LEFT JOIN to the most recent assignment
+    // attempt (if any) so orders that never got a single candidate are
+    // included too (last_attempt_at NULL -> falls back to ready_at
+    // below).
+    $stmt = $db->prepare(
+        "SELECT o.id, o.ready_at, MAX(a.offered_at) AS last_attempt_at
+         FROM orders o
+         LEFT JOIN rider_order_assignments a ON a.order_id = o.id
+         WHERE o.status = 'ready'
+           AND NOT EXISTS (
+               SELECT 1 FROM rider_order_assignments a2
+               WHERE a2.order_id = o.id AND a2.status = 'offered'
+           )
+         GROUP BY o.id, o.ready_at
+         HAVING (last_attempt_at IS NULL AND o.ready_at <= NOW() - INTERVAL :retry1 SECOND)
+             OR (last_attempt_at IS NOT NULL AND last_attempt_at <= NOW() - INTERVAL :retry2 SECOND)"
+    );
+    $stmt->execute(['retry1' => $retrySeconds, 'retry2' => $retrySeconds]);
+    $stuckOrders = $stmt->fetchAll();
+
+    foreach ($stuckOrders as $row) {
+        $orderId = (int) $row['id'];
+
+        // dispatch_next_candidate() does its own fresh eligibility check
+        // and silently no-ops (still no candidates) or creates a new
+        // offer (a rider came online/back in range since last attempt) —
+        // either way it's safe to just call it again here.
+        $dispatched = dispatch_next_candidate($db, $orderId);
+        if ($dispatched) {
+            continue; // found someone this time — no "still pending" alert needed
+        }
+
+        // Still nobody available after a retry — this is the point the
+        // app owner wants restaurant + admin told, not on the very first
+        // failed attempt (that's dispatch_next_candidate()'s own
+        // no_riders_available note, which fires immediately and is
+        // enough noise for one failed attempt on its own).
+        $orderStmt = $db->prepare('SELECT order_code, restaurant_id FROM orders WHERE id = :id');
+        $orderStmt->execute(['id' => $orderId]);
+        $order = $orderStmt->fetch();
+        if (!$order) {
+            continue;
+        }
+
+        // Avoid re-alerting every single poll while still stuck — only
+        // fire once per retry window by checking whether a
+        // 'no_riders_available_retry' note already exists more recently
+        // than this attempt's own window.
+        $alreadyAlertedStmt = $db->prepare(
+            "SELECT 1 FROM order_status_history
+             WHERE order_id = :id AND note = 'no_riders_available_retry'
+               AND created_at >= NOW() - INTERVAL :retry SECOND
+             LIMIT 1"
+        );
+        $alreadyAlertedStmt->execute(['id' => $orderId, 'retry' => $retrySeconds]);
+        if ($alreadyAlertedStmt->fetch()) {
+            continue;
+        }
+
+        insert_status_history($db, $orderId, 'ready', 'system', null, 'no_riders_available_retry');
+
+        create_notification(
+            'restaurant',
+            (int) $order['restaurant_id'],
+            'Still finding a rider',
+            "Order {$order['order_code']} is ready but no delivery partner has picked it up yet — we're still trying.",
+            'order',
+            ['order_id' => $orderId, 'screen' => 'order_detail']
+        );
+
+        // No admin id to target individually (recipient_type='admin' has
+        // no per-admin routing built anywhere yet) — broadcast to every
+        // admin row, same "notify everyone with the role" approach
+        // admin/broadcast.php already uses for customers/restaurants.
+        $adminIds = $db->query('SELECT id FROM admins')->fetchAll(PDO::FETCH_COLUMN);
+        foreach ($adminIds as $adminId) {
+            create_notification(
+                'admin',
+                (int) $adminId,
+                'Order stuck — no rider available',
+                "Order {$order['order_code']} has had no eligible rider for over "
+                    . round($retrySeconds / 60) . " min.",
+                'order',
+                ['order_id' => $orderId, 'screen' => 'order_detail']
+            );
+        }
+    }
 }
 
 /**

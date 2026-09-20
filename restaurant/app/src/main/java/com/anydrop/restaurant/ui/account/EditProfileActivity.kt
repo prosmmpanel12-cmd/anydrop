@@ -304,6 +304,10 @@ class EditProfileActivity : AppCompatActivity() {
         binding.inputMinOrderAmount.setText(
             profile.minOrderAmount?.takeIf { it > 0.0 }?.let { formatAmountForInput(it) }.orEmpty()
         )
+        // Migration 95 (item #28) — real toggle behind the
+        // "No packaging charges" tag, replacing the random demo
+        // assignment a now-retired cron used to do.
+        binding.switchWaivesPackingCharge.isChecked = profile.waivesPackingCharge
         binding.inputDescription.setText(profile.description.orEmpty())
 
         currentLogoUrl = profile.logoUrl
@@ -504,7 +508,14 @@ class EditProfileActivity : AppCompatActivity() {
                     // treats a missing key that way); an actual number
                     // gets server-validated against the area floor.
                     minOrderAmount = binding.inputMinOrderAmount.text?.toString()?.trim()
-                        ?.takeIf { it.isNotEmpty() }?.toDoubleOrNull()
+                        ?.takeIf { it.isNotEmpty() }?.toDoubleOrNull(),
+                    // Migration 95 (item #28) — always sent (never
+                    // "leave unchanged" from this screen — the switch
+                    // always reflects a real on/off state once
+                    // populate() has run), same as isVeg-style switches
+                    // elsewhere in this app always sending their current
+                    // state rather than being treated as optional.
+                    waivesPackingCharge = binding.switchWaivesPackingCharge.isChecked
                 )
 
                 val response = api.updateProfile(body)

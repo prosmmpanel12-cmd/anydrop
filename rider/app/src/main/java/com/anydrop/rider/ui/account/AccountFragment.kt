@@ -62,6 +62,13 @@ class AccountFragment : Fragment() {
             startActivity(Intent(requireContext(), SubmitDocumentsActivity::class.java))
         }
 
+        // Support Tickets (PENDING_FEATURES_PRIORITY_2026-09-12.md item
+        // #5, this session) — same one-line row-launch pattern as
+        // btnDocumentsRow above.
+        binding.btnSupportRow.setOnClickListener {
+            startActivity(Intent(requireContext(), com.anydrop.rider.ui.support.SupportTicketsActivity::class.java))
+        }
+
         binding.btnLogout.setOnClickListener {
             // Same immediate-logout shape ApplicationStatusActivity's own
             // onLogoutClicked() already uses in this app — no confirmation

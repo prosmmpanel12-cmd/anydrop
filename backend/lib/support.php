@@ -322,6 +322,74 @@ if (!function_exists('assign_ticket')) {
     }
 }
 
+if (!function_exists('list_tickets_for_raiser')) {
+    /**
+     * PENDING_FEATURES_PRIORITY item #5 — backs the new "My Tickets"
+     * list for whichever app (Customer/Restaurant/Rider) is calling.
+     * Summary rows only (no message thread — see
+     * fetch_ticket_with_messages() for the detail view), newest-active
+     * first so a ticket that just got an admin reply resurfaces near
+     * the top the same way it already does in admin/support.php's own
+     * queue (both read off support_tickets.updated_at).
+     */
+    function list_tickets_for_raiser(PDO $db, string $raiserType, int $raiserId, int $limit = 50): array
+    {
+        $stmt = $db->prepare(
+            'SELECT id, ticket_code, order_id, category, subject, status, priority,
+                    resolved_at, created_at, updated_at
+             FROM support_tickets
+             WHERE raiser_type = :rtype AND raiser_id = :rid
+             ORDER BY updated_at DESC
+             LIMIT ' . max(1, min(100, $limit))
+        );
+        $stmt->execute(['rtype' => $raiserType, 'rid' => $raiserId]);
+
+        return $stmt->fetchAll();
+    }
+}
+
+if (!function_exists('order_belongs_to_raiser')) {
+    /**
+     * Guards the optional order_id a raiser attaches when creating a
+     * ticket (doc 21 §2.3's "Order association") — without this, any
+     * customer/restaurant/rider could link a ticket to an order that
+     * isn't theirs simply by guessing an id. Column checked depends on
+     * $raiserType — the same customer_id/restaurant_id/rider_id columns
+     * each role's own order-scoping queries elsewhere already key off
+     * (e.g. orders/list.php for customer_id).
+     */
+    function order_belongs_to_raiser(PDO $db, string $raiserType, int $raiserId, int $orderId): bool
+    {
+        $column = [
+            'customer' => 'customer_id',
+            'restaurant' => 'restaurant_id',
+            'rider' => 'rider_id',
+        ][$raiserType] ?? null;
+
+        if ($column === null) {
+            return false;
+        }
+
+        $stmt = $db->prepare("SELECT id FROM orders WHERE id = :oid AND {$column} = :rid LIMIT 1");
+        $stmt->execute(['oid' => $orderId, 'rid' => $raiserId]);
+
+        return (bool) $stmt->fetch();
+    }
+}
+
+if (!function_exists('ticket_belongs_to_raiser')) {
+    /**
+     * Ownership guard for the detail/reply endpoints — a raiser can
+     * only view or reply to their own ticket, never one raised by a
+     * different customer/restaurant/rider (or another one of the same
+     * type) just by guessing/incrementing a ticket id.
+     */
+    function ticket_belongs_to_raiser(array $ticket, string $raiserType, int $raiserId): bool
+    {
+        return $ticket['raiser_type'] === $raiserType && (int) $ticket['raiser_id'] === $raiserId;
+    }
+}
+
 if (!function_exists('fetch_ticket_with_messages')) {
     /**
      * Single call for admin/support.php's detail view: the ticket row

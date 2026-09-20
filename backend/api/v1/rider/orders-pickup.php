@@ -41,6 +41,15 @@
  * WHERE encodes the only state this is legal from (rider_assigned,
  * owned by this rider). No FOR UPDATE locking, matches the rest of this
  * codebase's style.
+ *
+ * Idempotent replay (PENDING_FEATURES_PRIORITY_2026-09-12.md item #4,
+ * same reasoning as orders-accept.php's own kdoc): a rider whose
+ * connection drops right after a successful pickup and who then
+ * retries would otherwise hit `if ($order['status'] !== 'rider_assigned')`
+ * below and get `invalid_state` for a pickup that actually went
+ * through — misleading, not a real failure. Checked before that state
+ * check, before even looking at the submitted OTP (which is irrelevant
+ * for a replay — the transition already happened).
  */
 
 require_once __DIR__ . '/../../../config/database.php';
@@ -77,6 +86,9 @@ $order = $orderStmt->fetch();
 
 if (!$order) {
     respond_error('not_found', 404);
+}
+if ($order['status'] === 'out_for_delivery') {
+    respond_ok(['order_id' => $orderId, 'status' => 'out_for_delivery']);
 }
 if ($order['status'] !== 'rider_assigned') {
     respond_error('invalid_state', 409);

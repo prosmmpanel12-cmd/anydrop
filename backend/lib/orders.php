@@ -262,6 +262,13 @@ function price_cart(PDO $db, int $restaurantId, array $items, ?string $couponCod
             'menu_item_id' => $menuItemId,
             'item_name_snapshot' => $item['name'],
             'variant_name' => $variantName,
+            // migration 94, item #17 — display-only, frozen at order time,
+            // same "never let a later menu edit silently change a past
+            // order's receipt" reasoning item_name_snapshot/unit_price
+            // already apply on this same array. $item['unit_type'] always
+            // has a real value (schema default 'piece'), never null.
+            'unit_type' => $item['unit_type'],
+            'unit_quantity' => $item['unit_quantity'] ?? null,
             'quantity' => $qty,
             'unit_price' => $lineUnitPrice,
             'addons_json' => json_encode($addonNames),
@@ -512,7 +519,18 @@ function price_cart(PDO $db, int $restaurantId, array $items, ?string $couponCod
     }
 
     $platformFee = (float) get_setting('platform_fee_flat', 5);
-    $packingCharge = (float) get_setting('packing_charge_flat', 0);
+    // Migration 95 (item #28) — a restaurant can opt to absorb the
+    // platform's packing charge itself rather than pass it on to its
+    // own customers; packing_charge_flat is still a single platform-wide
+    // setting (unchanged), this only decides whether THIS restaurant's
+    // customers see it on their bill. Checked as a real column, not
+    // ?? 0-defaulted, since restaurants.waives_packing_charge is
+    // NOT NULL DEFAULT 0 from the migration itself — every row has a
+    // real 0 or 1 the moment that migration runs, same as is_veg/
+    // is_available/every other boolean column on this table.
+    $packingCharge = ((bool) $restaurant['waives_packing_charge'])
+        ? 0.0
+        : (float) get_setting('packing_charge_flat', 0);
     $taxPercent = (float) get_setting('tax_percent', 5);
     // Tax base is item_total net of BOTH discounts (coupon + offer) —
     // doc 20 §2's price-breakdown order computes Tax after Item
@@ -648,6 +666,13 @@ function format_order(PDO $db, array $order): array
             'id' => (int) $i['id'],
             'menu_item_id' => $i['menu_item_id'] !== null ? (int) $i['menu_item_id'] : null,
             'name' => $i['item_name_snapshot'],
+            // migration 94, item #17 — frozen at order time, see
+            // price_cart()'s kdoc. Both null for every order placed
+            // before this migration (order_items has no backfill —
+            // same "history just doesn't have it" stance this codebase
+            // already takes for other added-later snapshot columns).
+            'unit_type' => $i['unit_type'] ?? null,
+            'unit_quantity' => $i['unit_quantity'] ?? null,
             'variant_name' => $i['variant_name'],
             'quantity' => (int) $i['quantity'],
             'unit_price' => (float) $i['unit_price'],
@@ -666,7 +691,7 @@ function format_order(PDO $db, array $order): array
     $rStmt->execute(['id' => $order['restaurant_id']]);
     $restaurantName = $rStmt->fetch()['name'] ?? null;
 
-    // Item 25 (Refund System, migration 42) — surfaced directly on the
+    // Item 25 (Refund System, migration 42b) — surfaced directly on the
     // order object rather than a separate endpoint, since the order
     // status screen already fetches/polls this and recall.md section
     // 19 wants Amount/Reason/Method/Expected date/Reference/Timeline

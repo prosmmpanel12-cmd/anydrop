@@ -209,6 +209,20 @@
             android:name=".ui.account.OfferManagerActivity"
             android:exported="false" />
 
+        <!-- PENDING_FEATURES_PRIORITY_2026-09-12.md item #5 — Support
+             Ticket System, Restaurant entry point -->
+        <activity
+            android:name=".ui.support.SupportTicketsActivity"
+            android:exported="false" />
+
+        <activity
+            android:name=".ui.support.RaiseSupportTicketActivity"
+            android:exported="false" />
+
+        <activity
+            android:name=".ui.support.SupportTicketDetailActivity"
+            android:exported="false" />
+
         <!-- "Ring until acted on" alarm screen (2026-08-18) — launched via
              OrderNotificationHelper's full-screen intent. singleTask +
              excludeFromRecents so a burst of orders can't stack multiple

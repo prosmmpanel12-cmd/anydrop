@@ -199,7 +199,15 @@ data class RestaurantProfileDetail(
     // "rejected" = an admin rejected it (see address_review_remarks).
     @SerializedName("pending_address") val pendingAddress: String? = null,
     @SerializedName("address_review_status") val addressReviewStatus: String? = null,
-    @SerializedName("address_review_remarks") val addressReviewRemarks: String? = null
+    @SerializedName("address_review_remarks") val addressReviewRemarks: String? = null,
+    // Migration 95 (item #28, 2026-09-19) — whether this restaurant
+    // absorbs the platform's packing charge itself instead of passing
+    // it to its own customers (lib/orders.php's price_cart() reads the
+    // same column). Also drives the 'no_packaging_charges' tag on this
+    // restaurant's Customer-app detail page. Defaults false, matching
+    // the migration's own DEFAULT 0 for every restaurant that existed
+    // before this column did.
+    @SerializedName("waives_packing_charge") val waivesPackingCharge: Boolean = false
 )
 
 data class ProfileResult(val restaurant: RestaurantProfileDetail)
@@ -229,7 +237,12 @@ data class ProfileUpdateBody(
     // same convention as every other field here; a real value is
     // server-validated against the restaurant's area floor and
     // rejected (min_order_below_area_floor) if it's too low.
-    @SerializedName("min_order_amount") val minOrderAmount: Double? = null
+    @SerializedName("min_order_amount") val minOrderAmount: Double? = null,
+    // Migration 95 (item #28) — null (omitted) means "leave unchanged,"
+    // same convention as every other field on this body; a real
+    // true/false also keeps the 'no_packaging_charges' restaurant_tags
+    // mapping in sync server-side (profile-update.php).
+    @SerializedName("waives_packing_charge") val waivesPackingCharge: Boolean? = null
 )
 
 data class LogoUploadResult(@SerializedName("logo_url") val logoUrl: String)
@@ -530,14 +543,8 @@ data class RejectBody(val reason: String)
 data class StatusUpdateBody(val status: String)
 data class AcceptBody(@SerializedName("estimated_prep_minutes") val estimatedPrepMinutes: Int? = null)
 
-// Pickup OTP resend (2026-09-11) — POST with no request body; response
-// carries email_sent since the in-app notification always succeeds but
-// the email leg can fail independently (see pickup-otp-resend.php's
-// own kdoc for why that's not treated as a whole-request failure).
-data class ResendOtpResult(
-    val message: String,
-    @SerializedName("email_sent") val emailSent: Boolean
-)
+// (ResendOtpResult removed 2026-09-12 — was only used by the now-
+// removed restaurant/pickup-otp-resend.php call.)
 
 // ---- Dashboard ----
 
@@ -734,7 +741,20 @@ data class MenuItem(
     @SerializedName("is_available") val isAvailable: Boolean,
     @SerializedName("is_recommended") val isRecommended: Boolean,
     @SerializedName("is_bestseller") val isBestseller: Boolean,
+    // item #22 (2026-09-19) — restaurant-settable now (previously only
+    // ever written by the demo cron, retired the same day). Defaulted to
+    // false rather than made non-null-required, for backward-compat with
+    // any cached response shape from before this existed (same reasoning
+    // unitQuantity/availableFrom below already use).
+    @SerializedName("is_spicy") val isSpicy: Boolean = false,
+    @SerializedName("is_kids_choice") val isKidsChoice: Boolean = false,
     @SerializedName("prep_time_minutes") val prepTimeMinutes: Int,
+    // migration 94, item #17 — display-only unit label, never affects
+    // price/cart math. unitType always has a real value from the server
+    // (schema default 'piece'), so no null default needed here unlike
+    // most other optional fields on this model.
+    @SerializedName("unit_type") val unitType: String,
+    @SerializedName("unit_quantity") val unitQuantity: String? = null,
     // Item availability timing (today.md §1, migration 62) — optional
     // daily recurring window, "HH:MM:SS" or null (no restriction), same
     // raw-TIME-string convention as restaurants.opening_time/closing_time
@@ -759,9 +779,22 @@ data class MenuItemCreateBody(
     @SerializedName("is_veg") val isVeg: Boolean = true,
     @SerializedName("prep_time_minutes") val prepTimeMinutes: Int? = null,
     @SerializedName("image_url") val imageUrl: String? = null,
+    // migration 94, item #17 — same convention as the create endpoint's
+    // kdoc: unitType has a real client-side default ("piece", set by
+    // MenuFragment's dropdown pre-fill) so it's non-null here too, unlike
+    // unitQuantity which is genuinely optional (a plate/piece item has no
+    // meaningful quantity label).
+    @SerializedName("unit_type") val unitType: String = "piece",
+    @SerializedName("unit_quantity") val unitQuantity: String? = null,
     @SerializedName("available_from") val availableFrom: String? = null,
     @SerializedName("available_until") val availableUntil: String? = null,
-    val tags: List<String>? = null
+    val tags: List<String>? = null,
+    // item #22 (2026-09-19) — all 4 default false/0.0 on create, matching
+    // the schema defaults every item got before this UI existed.
+    @SerializedName("is_bestseller") val isBestseller: Boolean = false,
+    @SerializedName("is_spicy") val isSpicy: Boolean = false,
+    @SerializedName("is_kids_choice") val isKidsChoice: Boolean = false,
+    @SerializedName("discount_percent") val discountPercent: Double = 0.0
 )
 
 data class MenuItemUpdateBody(
@@ -773,6 +806,14 @@ data class MenuItemUpdateBody(
     @SerializedName("is_available") val isAvailable: Boolean? = null,
     @SerializedName("prep_time_minutes") val prepTimeMinutes: Int? = null,
     @SerializedName("image_url") val imageUrl: String? = null,
+    // migration 94, item #17 — unitType is always sent (MenuFragment's
+    // dialog always has a selection, defaulted to "piece"), so unlike
+    // most fields here it's non-null with no "leave unchanged" case in
+    // practice. unitQuantity follows the SAME empty-string-clears
+    // convention as available_from/available_until just below — "" means
+    // "remove the existing quantity label," null/absent means untouched.
+    @SerializedName("unit_type") val unitType: String? = null,
+    @SerializedName("unit_quantity") val unitQuantity: String? = null,
     // Item availability timing (today.md §1, migration 62). Unlike every
     // other field here, an empty string "" is meaningful — it explicitly
     // clears a previously-set window to NULL (see
@@ -783,7 +824,17 @@ data class MenuItemUpdateBody(
     // never be removable.
     @SerializedName("available_from") val availableFrom: String? = null,
     @SerializedName("available_until") val availableUntil: String? = null,
-    val tags: List<String>? = null
+    val tags: List<String>? = null,
+    // item #22 (2026-09-19) — null (the default) means "leave unchanged,"
+    // same convention as every other field on this body; a real true/false
+    // or a real number always gets sent because MenuFragment's dialog now
+    // has a control for all 4 (see saveItem()), so "not sent" only happens
+    // for a caller that predates this (there is none left in this app —
+    // toggleItemAvailable() only ever sends isAvailable).
+    @SerializedName("is_bestseller") val isBestseller: Boolean? = null,
+    @SerializedName("is_spicy") val isSpicy: Boolean? = null,
+    @SerializedName("is_kids_choice") val isKidsChoice: Boolean? = null,
+    @SerializedName("discount_percent") val discountPercent: Double? = null
 )
 
 /** One selectable tag chip in the add/edit item dialog. */
@@ -1062,3 +1113,97 @@ data class RestaurantTrackResult(
     val delivery: RestaurantTrackDelivery?,
     @SerializedName("eta_minutes") val etaMinutes: Int?
 )
+
+// ---- Support Ticket System, Restaurant entry point (PENDING_FEATURES_
+// PRIORITY_2026-09-12.md item #5). Same shape as the Customer app's
+// equivalent models — see that app's Models.kt for the full field-by-
+// field rationale, since both hit the identically-shaped backend
+// endpoints (customer/restaurant/rider support-tickets.php and
+// support-ticket-detail.php all return the same JSON shape). ----
+
+data class SupportTicket(
+    val id: Int,
+    @SerializedName("ticket_code") val ticketCode: String,
+    @SerializedName("order_id") val orderId: Int?,
+    val category: String,
+    val subject: String?,
+    val status: String,
+    val priority: String,
+    @SerializedName("resolved_at") val resolvedAt: String?,
+    @SerializedName("created_at") val createdAt: String,
+    @SerializedName("updated_at") val updatedAt: String
+)
+
+data class SupportTicketListResult(
+    val tickets: List<SupportTicket> = emptyList()
+)
+
+data class RaiseTicketBody(
+    val category: String,
+    val description: String,
+    @SerializedName("order_id") val orderId: Int? = null,
+    val subject: String? = null,
+    @SerializedName("attachment_url") val attachmentUrl: String? = null
+)
+
+data class RaiseTicketResult(
+    @SerializedName("ticket_id") val ticketId: Int,
+    @SerializedName("ticket_code") val ticketCode: String
+)
+
+data class SupportTicketMessage(
+    val id: Int,
+    @SerializedName("ticket_id") val ticketId: Int,
+    @SerializedName("sender_type") val senderType: String,
+    @SerializedName("sender_id") val senderId: Int?,
+    val message: String,
+    @SerializedName("attachment_url") val attachmentUrl: String?,
+    @SerializedName("created_at") val createdAt: String
+)
+
+data class SupportTicketDetail(
+    val id: Int,
+    @SerializedName("ticket_code") val ticketCode: String,
+    @SerializedName("raiser_type") val raiserType: String,
+    @SerializedName("raiser_id") val raiserId: Int,
+    @SerializedName("order_id") val orderId: Int?,
+    val category: String,
+    val subject: String?,
+    val status: String,
+    val priority: String,
+    @SerializedName("resolution_note") val resolutionNote: String?,
+    @SerializedName("resolved_at") val resolvedAt: String?,
+    @SerializedName("created_at") val createdAt: String,
+    @SerializedName("updated_at") val updatedAt: String,
+    val messages: List<SupportTicketMessage> = emptyList()
+)
+
+data class SupportTicketDetailResult(
+    val ticket: SupportTicketDetail
+)
+
+data class ReplyTicketBody(
+    @SerializedName("ticket_id") val ticketId: Int,
+    val message: String,
+    @SerializedName("attachment_url") val attachmentUrl: String? = null
+)
+
+data class ReplyTicketResult(val ok: Boolean)
+
+// ---- In-app Broadcast Popup (PENDING_FEATURES_PRIORITY_2026-09-12.md
+// item #6). Same shape as the Customer app's equivalent model — see
+// that app's Models.kt / broadcast-latest.php's kdoc for the full
+// rationale. ----
+
+data class BroadcastPopup(
+    val id: Int,
+    val title: String,
+    val body: String?,
+    @SerializedName("image_url") val imageUrl: String?,
+    @SerializedName("link_url") val linkUrl: String?,
+    @SerializedName("created_at") val createdAt: String
+)
+
+data class BroadcastLatestResult(val broadcast: BroadcastPopup?)
+
+

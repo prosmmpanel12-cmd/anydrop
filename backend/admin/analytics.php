@@ -50,6 +50,7 @@
 
 require_once __DIR__ . '/_bootstrap.php';
 require_once __DIR__ . '/../lib/audit.php';
+require_once __DIR__ . '/../lib/admin_area_scope.php';
 
 $admin = admin_require_login();
 admin_require_permission($admin, 'reports_view');
@@ -142,7 +143,17 @@ $districtOptions = $fStateId > 0
     : array_filter($areaNodeById, fn($a) => $a['level'] === 'district');
 $areaFilterOptions = array_filter($areaNodeById, fn($a) => in_array($a['level'], ['city_village', 'area'], true));
 
-$restaurantOptions = $db->query('SELECT id, name FROM restaurants ORDER BY name')->fetchAll();
+$restaurantOptionsSql = 'SELECT id, name FROM restaurants';
+[$restaurantOptScopeSql, $restaurantOptScopeParams] = admin_area_scope_sql_filter($db, (int) $admin['id'], 'area_id');
+if ($restaurantOptScopeSql !== '') {
+    // admin_area_scope_sql_filter() returns " AND <col> IN (...)" — this
+    // query has no prior WHERE to AND onto, so trim the leading " AND ".
+    $restaurantOptionsSql .= ' WHERE' . substr($restaurantOptScopeSql, 4);
+}
+$restaurantOptionsSql .= ' ORDER BY name';
+$restaurantOptionsStmt = $db->prepare($restaurantOptionsSql);
+$restaurantOptionsStmt->execute($restaurantOptScopeParams);
+$restaurantOptions = $restaurantOptionsStmt->fetchAll();
 $categoryOptions = $db->query('SELECT id, name FROM restaurant_categories WHERE is_active = 1 ORDER BY sort_order')->fetchAll();
 
 // Shared WHERE fragment for anything joining orders -> customer_addresses
@@ -168,6 +179,36 @@ if ($fRestaurantId > 0) {
 if ($fCategoryId > 0) {
     $extraWhere[] = 'r.restaurant_category_id = :f_category_id';
     $extraParams['f_category_id'] = $fCategoryId;
+}
+
+// Item #8 (RBAC area scope) — deliberately separate from
+// $scopedAreaIds above, which is this page's own pre-existing
+// State/District/Area *report filter* on the customer's delivery
+// address (`ca.area_id`). This is a different axis: which
+// RESTAURANT's area an area-scoped admin account is allowed to see at
+// all, same `r.area_id` this page already joins on every section
+// (for the Restaurant/Category filters) — reusing that existing join
+// rather than adding a second one. A scoped admin gets both
+// conditions AND-combined with whatever report filter they picked; an
+// unrestricted admin's queries are unchanged (empty fragment).
+$adminScopedAreaIds = admin_allowed_area_ids($db, (int) $admin['id']);
+$isAreaScoped = $adminScopedAreaIds !== null;
+if ($adminScopedAreaIds !== null) {
+    if (empty($adminScopedAreaIds)) {
+        // Same fail-closed rule as lib/refunds.php's admin_list_refunds()
+        // — a scope grant always implies at least one area in practice,
+        // but don't fall through to "show everything" if it somehow
+        // doesn't.
+        $extraWhere[] = '1 = 0';
+    } else {
+        $placeholders = [];
+        foreach (array_values($adminScopedAreaIds) as $i => $id) {
+            $key = "admin_scope_{$i}";
+            $placeholders[] = ":{$key}";
+            $extraParams[$key] = $id;
+        }
+        $extraWhere[] = 'r.area_id IN (' . implode(',', $placeholders) . ')';
+    }
 }
 $extraWhereSql = $extraWhere ? (' AND ' . implode(' AND ', $extraWhere)) : '';
 // Any query using $extraWhereSql that references `ca.` or `r.` must
@@ -210,7 +251,7 @@ $revenue = $revenueStmt->fetch();
 // when requested — a refund only actually left the platform once done.
 // Area/restaurant/category filters apply here too, via the linked
 // order (refunds has no address/restaurant column of its own).
-$refundsFilterJoin = ($scopedAreaIds !== null || $fRestaurantId > 0 || $fCategoryId > 0)
+$refundsFilterJoin = ($scopedAreaIds !== null || $adminScopedAreaIds !== null || $fRestaurantId > 0 || $fCategoryId > 0)
     ? "JOIN orders o ON o.id = refunds.order_id
        LEFT JOIN customer_addresses ca ON ca.id = o.delivery_address_id
        JOIN restaurants r ON r.id = o.restaurant_id"
@@ -594,6 +635,9 @@ require __DIR__ . '/_layout_head.php';
         </div>
     </form>
     <p class="muted" style="margin-top:8px;">Showing <?= admin_escape($fromDate) ?> to <?= admin_escape($toDate) ?>. LTV below is lifetime, not limited to this range. State/District/Restaurant/Category filters narrow every section except New Customers and Avg LTV (both deliberately account-wide — see this page's own comments).</p>
+    <?php if ($isAreaScoped): ?>
+        <p class="muted">🔒 Your admin account is area-scoped — every section on this page is narrowed to restaurants in your assigned area(s), <strong>except</strong> New Customers and Avg LTV below, which stay platform-wide for the same reason they're not narrowed by the State/District/Restaurant/Category filters either (a raw signup or a customer's lifetime spend isn't "for" any one restaurant/area).</p>
+    <?php endif; ?>
 </div>
 
 <div class="card">

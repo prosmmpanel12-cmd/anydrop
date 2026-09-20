@@ -10,6 +10,7 @@
 -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:orientation="vertical"
@@ -299,6 +300,46 @@
                         app:tint="@color/white" />
 
                 </LinearLayout>
+            </LinearLayout>
+
+            <!-- Item #18 part 2 (2026-09-20) — "add more from this
+                 restaurant" upsell row, item-detail placement. Same
+                 endpoint/adapter/card as the cart sheet's row
+                 (CartSuggestionAdapter / item_cart_suggestion), so the two
+                 placements look and behave identically. Below the qty
+                 stepper, inside the scroll content, so the sticky Add
+                 button stays the primary action. GONE by default with no
+                 empty/error state: a restaurant with nothing to suggest,
+                 or a failed fetch, just never shows the row. -->
+            <LinearLayout
+                android:id="@+id/sectionSuggestionsContainer"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="18dp"
+                android:layout_marginHorizontal="18dp"
+                android:orientation="vertical"
+                android:visibility="gone"
+                tools:visibility="visible">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/cart_suggestions_heading"
+                    android:textSize="12sp"
+                    android:textStyle="bold"
+                    android:textColor="@color/text_secondary" />
+
+                <androidx.recyclerview.widget.RecyclerView
+                    android:id="@+id/sectionSuggestionsList"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:clipToPadding="false"
+                    android:paddingEnd="8dp"
+                    android:orientation="horizontal"
+                    android:nestedScrollingEnabled="false"
+                    tools:listitem="@layout/item_cart_suggestion" />
+
             </LinearLayout>
 
         </LinearLayout>

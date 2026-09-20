@@ -23,12 +23,21 @@
  * staff accounts are only ever created by an already-approved,
  * logged-in owner, but checked anyway rather than assumed) is blocked
  * the same way the owner themself would be.
+ *
+ * Security-hardening item #3: same zero-brute-force-protection gap as
+ * restaurant-login.php before migration 88 — see that file's own
+ * updated header and migration 88's header for the shared
+ * login_attempts design (this endpoint's IP throttle bucket is
+ * 'restaurant_staff', kept separate from 'restaurant' so a spraying
+ * attacker can't launder attempts across the two login surfaces, but
+ * each still throttles independently the same way).
  */
 
 require_once __DIR__ . '/../../../config/database.php';
 require_once __DIR__ . '/../../../lib/response.php';
 require_once __DIR__ . '/../../../lib/auth.php';
 require_once __DIR__ . '/../../../lib/audit.php';
+require_once __DIR__ . '/../../../lib/login_throttle.php';
 
 header('Access-Control-Allow-Origin: *');
 
@@ -41,6 +50,12 @@ require_fields($body, ['username', 'password']);
 
 $username = trim($body['username']);
 $password = $body['password'];
+$ip = login_throttle_client_ip();
+
+if (login_throttle_ip_is_throttled('restaurant_staff', $ip)) {
+    write_audit_log('restaurant', null, 'staff_login_blocked_ip_throttle', ['username' => $username, 'ip' => $ip]);
+    respond_error('too_many_attempts', 429);
+}
 
 $db = Database::get();
 $stmt = $db->prepare(
@@ -48,6 +63,17 @@ $stmt = $db->prepare(
 );
 $stmt->execute(['u' => $username]);
 $staff = $stmt->fetch();
+
+if ($staff && login_throttle_account_is_locked($staff)) {
+    $mins = login_throttle_lockout_minutes_remaining($staff);
+    login_throttle_record_attempt('restaurant_staff', $ip, $username, false);
+    write_audit_log('restaurant', $staff['restaurant_id'] ?? null, 'staff_login_blocked_account_locked', [
+        'username' => $username,
+        'staff_id' => $staff['id'] ?? null,
+        'ip' => $ip,
+    ]);
+    respond_error('account_locked', 403, ['retry_after_minutes' => $mins]);
+}
 
 if (!$staff || !password_verify($password, $staff['password_hash'])) {
     // Bug fix: audit_logs.actor_type is an ENUM('customer','restaurant',
@@ -65,8 +91,15 @@ if (!$staff || !password_verify($password, $staff['password_hash'])) {
         'username' => $username,
         'staff_id' => $staff['id'] ?? null,
     ]);
+    login_throttle_record_attempt('restaurant_staff', $ip, $username, false);
+    if ($staff) {
+        login_throttle_register_failure('restaurant_staff', (int) $staff['id']);
+    }
     respond_error('invalid_credentials', 401);
 }
+
+login_throttle_register_success('restaurant_staff', (int) $staff['id']);
+login_throttle_record_attempt('restaurant_staff', $ip, $username, true);
 
 if (!$staff['is_active']) {
     respond_error('staff_disabled', 403);

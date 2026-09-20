@@ -5,7 +5,8 @@
  * Request: any subset of { name, address, cuisine_tags, opening_time,
  *                           closing_time, working_days, description,
  *                           logo_url, cover_url, latitude, longitude,
- *                           gst_number, fssai_number }
+ *                           gst_number, fssai_number, min_order_amount,
+ *                           waives_packing_charge }
  * Response: { "restaurant": {...full row, minus password_hash} }
  *
  * docs/restorent/19 §7 (Account tab) / §10 item 5. Partial update, same
@@ -42,6 +43,15 @@
  * actual file upload and returns a relative path, the app then sends
  * that path here as an ordinary string alongside the rest of the form
  * (so a logo change and a name/address change save in one request).
+ *
+ * waives_packing_charge (migration 95, item #28, 2026-09-19) — a
+ * restaurant's own real control over whether it absorbs the platform's
+ * packing charge itself instead of passing it on to its own customers
+ * (lib/orders.php's price_cart() reads this same column). Toggling it
+ * here also keeps the 'no_packaging_charges' restaurant_tags mapping
+ * (migration 14) in sync — see the block below for why a tag_map
+ * INSERT/DELETE, not a schema change to that table, is the right way
+ * to do that.
  */
 
 require_once __DIR__ . '/../../../config/database.php';
@@ -259,6 +269,49 @@ if (array_key_exists('min_order_amount', $body) && $body['min_order_amount'] !==
 
     $fields[] = 'min_order_amount = :min_order_amount';
     $params['min_order_amount'] = $requestedMinOrder;
+}
+
+// waives_packing_charge (migration 95, item #28) — plain boolean, no
+// floor/review logic needed (unlike min_order_amount/address above).
+// Also keeps the 'no_packaging_charges' restaurant_tags mapping
+// (migration 14) in sync so every existing read site (restaurants/list.php,
+// restaurants/menu.php, search/search.php, home/category-items.php) picks
+// this up with ZERO changes to any of them — they already just JOIN
+// restaurant_tag_map, same as they did when that mapping was randomly
+// cron-assigned; only how the mapping gets written has changed, not how
+// anything reads it. A restaurant with no tag_map row yet (e.g. every
+// restaurant before this migration, or one that predates migration 14
+// entirely) is handled the same way either direction: INSERT IGNORE
+// can't collide, DELETE on a nonexistent row is a harmless no-op.
+if (array_key_exists('waives_packing_charge', $body) && $body['waives_packing_charge'] !== null) {
+    $waivesPackingCharge = (bool) $body['waives_packing_charge'];
+    $fields[] = 'waives_packing_charge = :waives_packing_charge';
+    $params['waives_packing_charge'] = $waivesPackingCharge ? 1 : 0;
+
+    // Same Database::get()-before-the-main-$db-exists pattern the
+    // min_order_amount floor check above already uses (this whole file
+    // builds $fields/$params before its one real $db = Database::get()
+    // further down).
+    $dbForTagSync = Database::get();
+    $noPackagingTagId = (int) ($dbForTagSync->query(
+        "SELECT id FROM restaurant_tags WHERE slug = 'no_packaging_charges' LIMIT 1"
+    )->fetchColumn() ?: 0);
+    if ($noPackagingTagId > 0) {
+        if ($waivesPackingCharge) {
+            $dbForTagSync->prepare(
+                'INSERT IGNORE INTO restaurant_tag_map (restaurant_id, restaurant_tag_id) VALUES (?, ?)'
+            )->execute([$restaurantId, $noPackagingTagId]);
+        } else {
+            $dbForTagSync->prepare(
+                'DELETE FROM restaurant_tag_map WHERE restaurant_id = ? AND restaurant_tag_id = ?'
+            )->execute([$restaurantId, $noPackagingTagId]);
+        }
+    }
+    // migration 14 not run yet on this DB — tag row doesn't exist.
+    // Same as the retired cron's own defensive check; the
+    // waives_packing_charge column itself still gets saved above
+    // regardless (that's the real, checkout-affecting part), only the
+    // display tag is skipped.
 }
 
 // Queue the address/pin change for admin review instead of applying it

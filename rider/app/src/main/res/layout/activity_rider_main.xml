@@ -109,6 +109,45 @@
         android:layout_height="0dp"
         android:layout_weight="1" />
 
+    <!-- Deep Plan §27 (item #15, PENDING_FEATURES_PRIORITY_2026-09-12.md)
+         — "Show network banner". Shell-level, not per-tab, for the same
+         reason the top bar above is shell-level (RiderMainActivity's own
+         kdoc): connectivity loss doesn't respect which tab happens to be
+         open, so the one thing that must always be visible has to live
+         where all four tabs share it. Gone by default; shown/hidden by
+         RiderMainActivity's NetworkMonitor collector — never manually
+         toggled from any Fragment, so there's exactly one place deciding
+         whether this is visible. -->
+    <LinearLayout
+        android:id="@+id/offlineBanner"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
+        android:background="@drawable/bg_banner_warning"
+        android:paddingHorizontal="16dp"
+        android:paddingVertical="10dp"
+        android:visibility="gone"
+        tools:visibility="visible">
+
+        <ImageView
+            android:layout_width="16dp"
+            android:layout_height="16dp"
+            android:src="@drawable/ic_warning"
+            app:tint="@color/warning_fg"
+            android:contentDescription="@null" />
+
+        <TextView
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:layout_marginStart="8dp"
+            android:text="@string/offline_banner_text"
+            android:textColor="@color/warning_fg"
+            android:textSize="12sp"
+            android:textStyle="bold" />
+    </LinearLayout>
+
     <com.google.android.material.bottomnavigation.BottomNavigationView
         android:id="@+id/bottomNav"
         android:layout_width="match_parent"

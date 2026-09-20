@@ -181,6 +181,35 @@
 
             </LinearLayout>
 
+            <!-- Support Tickets (PENDING_FEATURES_PRIORITY_2026-09-12.md
+                 item #5, this session) — "My Tickets" + raise-a-ticket
+                 entry point. Same row style/placement as btnDocumentsRow
+                 above, minus its status pill since a ticket list has
+                 nothing single-value to summarize here. -->
+            <LinearLayout
+                android:id="@+id/btnSupportRow"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:orientation="horizontal"
+                android:gravity="center_vertical"
+                android:background="@drawable/bg_card_rounded"
+                android:padding="16dp"
+                android:clickable="true"
+                android:focusable="true"
+                android:foreground="?attr/selectableItemBackground">
+
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="@string/account_row_support"
+                    android:textColor="@color/text_primary"
+                    android:textSize="14sp"
+                    android:textStyle="bold" />
+
+            </LinearLayout>
+
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnLogout"
                 style="@style/Widget.MaterialComponents.Button.OutlinedButton"

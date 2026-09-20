@@ -36,7 +36,22 @@ if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
     respond_error('validation_error', 422, ['fields' => ['email']]);
 }
 
-$otpLength = (int) get_setting('otp_length', 6);
+// Uses its OWN setting key ('login_otp_length'), deliberately NOT the
+// shared 'otp_length' key that orders/create.php (pickup OTP) reads.
+// Root-cause fix, 2026-09-12: migration 85 seeds 'otp_length' = 4
+// (its original, correct meaning per 01_schema.sql: "Length of
+// delivery OTP") into a SINGLE app_settings row that customer/rider/
+// restaurant-request-otp.php and payout-bank-details-request-otp.php
+// were ALSO reading, just with a different code-level fallback (6).
+// Since get_setting() is one row per key, if that migration ever ran,
+// every one of those endpoints would silently start sending 4-digit
+// login OTPs — breaking the Restaurant/Rider apps' hardcoded 6-digit-
+// box screens (OtpVerifyActivity's otpDigit1..otpDigit6, blocks
+// submit below 6) and the Rider bank-details OTP dialog
+// (`inputBankOtp` maxLength="6"). Splitting the key removes the
+// collision entirely — see migration 87 and PENDING_FEATURES_PRIORITY
+// item #1 / recall.md for the full writeup.
+$otpLength = (int) get_setting('login_otp_length', 6);
 $expiryMinutes = (int) get_setting('otp_expiry_minutes', 10);
 $cooldownSeconds = (int) get_setting('otp_request_cooldown_seconds', 60);
 

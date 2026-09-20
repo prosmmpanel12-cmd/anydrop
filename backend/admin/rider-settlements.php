@@ -33,6 +33,7 @@
 require_once __DIR__ . '/_bootstrap.php';
 require_once __DIR__ . '/../lib/audit.php';
 require_once __DIR__ . '/../lib/rider_ledger.php';
+require_once __DIR__ . '/../lib/admin_area_scope.php';
 
 $admin = admin_require_login();
 admin_require_permission($admin, 'payouts_view');
@@ -50,6 +51,22 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $flashType = 'error';
     } elseif (!$canEdit) {
         $flash = 'You don\'t have permission to manage rider settlements.';
+        $flashType = 'error';
+    } elseif (!admin_can_access_area(
+        $db,
+        (int) $admin['id'],
+        (function () use ($db) {
+            // Same "resolve from the DB, never trust the posted
+            // hidden field" reasoning as settlements.php's identical
+            // check — see that file for the full comment.
+            $rid = (int) ($_POST['rider_id'] ?? 0);
+            $stmt = $db->prepare('SELECT service_area_id FROM riders WHERE id = :id LIMIT 1');
+            $stmt->execute(['id' => $rid]);
+            $row = $stmt->fetch();
+            return $row ? ($row['service_area_id'] !== null ? (int) $row['service_area_id'] : null) : null;
+        })()
+    )) {
+        $flash = 'This rider is outside the area(s) your admin account is scoped to.';
         $flashType = 'error';
     } else {
         $postRiderId = (int) ($_POST['rider_id'] ?? 0);
@@ -79,7 +96,7 @@ $activeNav = 'rider_settlements';
 
 if ($riderId !== null) {
     // ---------- Detail mode ----------
-    $rStmt = $db->prepare('SELECT id, name, mobile, cod_cash_held FROM riders WHERE id = :id LIMIT 1');
+    $rStmt = $db->prepare('SELECT id, name, mobile, cod_cash_held, service_area_id FROM riders WHERE id = :id LIMIT 1');
     $rStmt->execute(['id' => $riderId]);
     $rider = $rStmt->fetch();
 
@@ -90,6 +107,10 @@ if ($riderId !== null) {
         require __DIR__ . '/_layout_foot.php';
         exit;
     }
+
+    // Item #8 — same view-time gate as settlements.php's restaurant
+    // detail mode, mirrored for riders.
+    admin_require_area_access($admin, $db, $rider['service_area_id'] !== null ? (int) $rider['service_area_id'] : null);
 
     $ledgerStmt = $db->prepare(
         'SELECT * FROM rider_cod_ledger WHERE rider_id = :id ORDER BY created_at DESC, id DESC LIMIT 200'
@@ -173,10 +194,15 @@ if ($riderId !== null) {
         $sql .= " AND name LIKE :q";
         $params['q'] = '%' . $search . '%';
     }
+    // Item #8 — scoped admins only see riders in their granted area(s).
+    [$scopeFilterSql, $scopeParams] = admin_area_scope_sql_filter($db, (int) $admin['id'], 'service_area_id');
+    $sql .= $scopeFilterSql;
+    $params = array_merge($params, $scopeParams);
     $sql .= " ORDER BY cod_cash_held DESC, name";
     $listStmt = $db->prepare($sql);
     $listStmt->execute($params);
     $riders = $listStmt->fetchAll();
+    $isAreaScoped = admin_is_area_scoped($db, (int) $admin['id']);
 
     $pageTitle = 'Rider Settlements';
     require __DIR__ . '/_layout_head.php';
@@ -185,6 +211,9 @@ if ($riderId !== null) {
     <div class="card">
         <h2>Rider Settlements</h2>
         <p class="muted">COD cash each rider is currently holding, not yet handed over to admin. Riders at or over the ₹<?= admin_escape(number_format($settlementLimit, 2)) ?> limit should be settled before taking further COD orders. (Rider payout rate — how much of the delivery fee a rider earns — isn't decided/built yet; this page is cash-collected tracking only.)</p>
+        <?php if ($isAreaScoped): ?>
+            <p class="muted">🔒 Your admin account is area-scoped — only riders in your assigned area(s) are shown.</p>
+        <?php endif; ?>
         <form method="get" class="filter-row">
             <input type="text" name="q" placeholder="Search rider name" value="<?= admin_escape($search) ?>">
             <button type="submit" class="btn btn-outline">Search</button>

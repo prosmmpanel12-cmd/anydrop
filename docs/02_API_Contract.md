@@ -113,7 +113,9 @@ Standard CRUD, restaurant-scoped (enforced server-side by token owner, never tru
 
 ### `POST /rider/status` — `{ "is_online": true|false }`
 ### `GET /rider/current-order` — the order currently assigned, or null
-### `POST /rider/orders/{id}/accept` / `/reject`
+### `GET /rider/orders-current` — item #7b, 2026-09-13: response shape changed from `{"order": null|{...}}` (single) to `{"orders": [...]}` (list, oldest-accepted first) — a rider can now legitimately hold more than one active order at once. Android side updated in the same session (see doc 136).
+### `GET /rider/orders-available-list` — item #7a, 2026-09-13: every `ready` order with no live system offer out, pre-filtered to ones this rider is actually eligible for (COD cash-hold limit, dispatch radius, item #7b multi-order cap/radius) — a "browse and pick" list alongside the existing single-offer poll below, which is unchanged.
+### `POST /rider/orders/{id}/accept` / `/reject` — accept also now works for an order picked from the browse list above, not just a system-offered one (item #7a); `orders-accept.php`'s header has the full detail. New error codes on accept: `cod_limit_reached`, `multi_order_limit_reached`, `out_of_range` (409, browse-path eligibility failures — distinct from `offer_expired`).
 ### `POST /rider/orders/{id}/picked-up`
 ### `POST /rider/orders/{id}/verify-otp` — `{ "otp": "1234" }`
 **Response on success:** `{ "success": true, "order_status": "delivered" }`
@@ -155,7 +157,13 @@ Scans restaurants where `current_due >= restaurant_due_limit_setting`, sets `sta
 Marks orders with expired unverified OTPs, flags for manual handling.
 
 ### `POST /system/cron/cleanup-rider-locations`
-Deletes `rider_locations` rows older than 48 hours — keeps this hot table small.
+Deletes unflagged `rider_locations` rows older than 48 hours, and flagged
+(fraud-check, migration 89) rows older than 30 days — keeps this table small
+while still giving admins a real window to review a flag.
+
+### `POST /system/cron/cleanup-rate-limit-buckets`
+Deletes `public_rate_limit_buckets` (migration 90) rows older than 24 hours —
+keeps this table small; live rate-limit checks never read a window that old anyway.
 
 **Security note:** these endpoints require a shared secret key (`?key=...` from `app_settings`), not open to the public internet without it.
 

@@ -28,7 +28,14 @@
  *
  * Gated: `orders_view` for the list/detail (both already existed since
  * migration 29, just unused until now); `orders_manage` for the
- * Force-Cancel override action.
+ * Force-Cancel/OTP-reset/Force-Deliver override actions.
+ *
+ * UPDATE 2026-09-13 (item #14, drill-down reports): this page is now the
+ * drill-down target for dashboard.php's and cash-flow.php's top-line
+ * order/revenue numbers, and picked up admin area-scoping for the
+ * first time in the process (list-level WHERE + a server-side re-check
+ * on all three POST actions) — see the inline comments at the top of
+ * the filters section and around `admin_order_in_scope()` for why.
  *
  * STATUS: 🟡 BUILT 2026-08-26 — NOT build/device-verified, same
  * standing sandbox limitation as every other admin page (no PHP CLI or
@@ -44,11 +51,42 @@ require_once __DIR__ . '/../lib/settings.php';
 require_once __DIR__ . '/../lib/ledger.php';
 require_once __DIR__ . '/../lib/rider_ledger.php';
 require_once __DIR__ . '/../lib/rider_earnings.php';
+require_once __DIR__ . '/../lib/admin_area_scope.php';
 
 $admin = admin_require_login();
 admin_require_permission($admin, 'orders_view');
 $canManage = admin_has_permission((int) $admin['id'], 'orders_manage');
 $db = Database::get();
+
+// 2026-09-13 (item #14 fix, see below) — resolved once, up-front, so
+// both the list-scoping WHERE clause and every write action's
+// server-side re-check (force-cancel, OTP reset, force-deliver) use
+// the exact same set. NULL means unrestricted (every other admin
+// today), same convention as every other page that calls this.
+$scopedAreaIds = admin_allowed_area_ids($db, (int) $admin['id']);
+
+/**
+ * Server-side re-check that a given order's restaurant is inside this
+ * admin's area scope — same "don't just rely on the list already being
+ * filtered" principle admin/settlements.php's Pay Now POST handler
+ * already follows for restaurants (see item #9's own handover), applied
+ * here for the first time to orders.php's three write actions. A
+ * scoped admin could otherwise bypass the list-level filter below by
+ * simply POSTing an out-of-scope order_id directly.
+ */
+function admin_order_in_scope(PDO $db, array $order, ?array $scopedAreaIds): bool
+{
+    if ($scopedAreaIds === null) {
+        return true; // unrestricted admin
+    }
+    if (empty($scopedAreaIds)) {
+        return false; // fail closed, see admin_allowed_area_ids() kdoc
+    }
+    $areaStmt = $db->prepare('SELECT area_id FROM restaurants WHERE id = :id LIMIT 1');
+    $areaStmt->execute(['id' => $order['restaurant_id']]);
+    $restaurantAreaId = $areaStmt->fetch()['area_id'] ?? null;
+    return $restaurantAreaId !== null && in_array((int) $restaurantAreaId, $scopedAreaIds, true);
+}
 
 // Non-terminal statuses — Force-Cancel is only offered from these (see
 // docs/41 "Force-Cancel" section: there's no "un-deliver" action, and
@@ -82,6 +120,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
         if (!$order) {
             $flash = 'Order not found.';
+            $flashType = 'error';
+        } elseif (!admin_order_in_scope($db, $order, $scopedAreaIds)) {
+            $flash = 'Order not found.'; // same message as "not found" — don't leak that an out-of-scope order exists
             $flashType = 'error';
         } elseif (!in_array($order['status'], $nonTerminalStatuses, true)) {
             $flash = 'This order is already in a final state (' . ($statusLabels[$order['status']] ?? $order['status']) . ') and can\'t be force-cancelled.';
@@ -190,6 +231,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if (!$order) {
             $flash = 'Order not found.';
             $flashType = 'error';
+        } elseif (!admin_order_in_scope($db, $order, $scopedAreaIds)) {
+            $flash = 'Order not found.';
+            $flashType = 'error';
         } elseif ($order['status'] !== 'out_for_delivery' || $order['delivery_otp'] === null) {
             $flash = 'This order isn\'t awaiting OTP delivery, so there\'s nothing to reset.';
             $flashType = 'error';
@@ -233,6 +277,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $maxAttempts = (int) get_setting('otp_max_attempts', 3);
 
         if (!$order) {
+            $flash = 'Order not found.';
+            $flashType = 'error';
+        } elseif (!admin_order_in_scope($db, $order, $scopedAreaIds)) {
             $flash = 'Order not found.';
             $flashType = 'error';
         } elseif ($order['status'] !== 'out_for_delivery') {
@@ -335,7 +382,14 @@ if ($fRider !== '') {
     $where[] = 'rd.name LIKE :rider';
     $params['rider'] = '%' . $fRider . '%';
 }
-if ($fStatus !== '' && isset($statusLabels[$fStatus])) {
+if ($fStatus === '__completed__') {
+    // Item #14 (drill-down reports) — the one non-literal status value
+    // this dropdown accepts. Matches dashboard.php's/cash-flow.php's own
+    // "revenue" definition exactly (both exclude the same four
+    // never-charged-or-delivered statuses) so a dashboard total and the
+    // order list it drills into always agree on what counts.
+    $where[] = "o.status NOT IN ('cancelled', 'rejected', 'failed', 'expired')";
+} elseif ($fStatus !== '' && isset($statusLabels[$fStatus])) {
     $where[] = 'o.status = :status';
     $params['status'] = $fStatus;
 }
@@ -359,6 +413,41 @@ if ($fAreaId > 0) {
     $where[] = 'ca.area_id = :area_id';
     $params['area_id'] = $fAreaId;
 }
+
+// 2026-09-13 fix (item #14, drill-down reports): this page had NO admin
+// area-scope check at all — every other finance-adjacent page
+// (settlements.php, cash-flow.php, analytics.php, refunds.php,
+// reconciliation.php, per item #9/doc 138-140) already restricts a
+// scoped admin to their own area(s), but this one didn't, so a scoped
+// admin hitting this page directly (or via a drill-down link from a
+// correctly-scoped total, e.g. cash-flow.php's per-period figures)
+// would see every order on the platform regardless of area — a real
+// data-exposure gap, not just an inconsistency. Same pattern
+// analytics.php uses: scope on the order's OWN restaurant's area
+// (`r.area_id` — `$fromSql` below already JOINs restaurants as `r` for
+// the list's own Restaurant column, so no new join is needed),
+// separate from the pre-existing `$fAreaId` report filter above (which
+// scopes by the customer's
+// delivery address instead) — an admin can be scoped AND pick a report
+// filter, both apply.
+if ($scopedAreaIds !== null) {
+    if (empty($scopedAreaIds)) {
+        // Same fail-closed rule as lib/refunds.php's admin_list_refunds()
+        // and analytics.php's own scope check — a scope grant always
+        // implies at least one area in practice, but don't fall
+        // through to "show everything" if it somehow doesn't.
+        $where[] = '1 = 0';
+    } else {
+        $scopePlaceholders = [];
+        foreach (array_values($scopedAreaIds) as $i => $id) {
+            $key = "admin_scope_{$i}";
+            $scopePlaceholders[] = ":{$key}";
+            $params[$key] = $id;
+        }
+        $where[] = 'r.area_id IN (' . implode(',', $scopePlaceholders) . ')';
+    }
+}
+
 $whereSql = implode(' AND ', $where);
 
 // Area is resolved via delivery_address_id -> customer_addresses.area_id
@@ -501,6 +590,7 @@ require __DIR__ . '/_layout_head.php';
             <label class="field-label">Status</label>
             <select name="status">
                 <option value="">All</option>
+                <option value="__completed__" <?= $fStatus === '__completed__' ? 'selected' : '' ?>>Completed (excl. cancelled/rejected/failed/expired)</option>
                 <?php foreach ($statusLabels as $key => $label): ?>
                     <option value="<?= $key ?>" <?= $fStatus === $key ? 'selected' : '' ?>><?= $label ?></option>
                 <?php endforeach; ?>

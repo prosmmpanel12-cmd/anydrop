@@ -36,6 +36,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
                 r.cover_url AS restaurant_cover_url, r.rating_avg AS restaurant_rating,
                 mi.name AS item_name, mi.image_url AS item_image_url, mi.price AS item_price,
                 mi.is_veg AS item_is_veg, mi.restaurant_id AS item_restaurant_id,
+                mi.unit_type AS item_unit_type, mi.unit_quantity AS item_unit_quantity,
                 ir.name AS item_restaurant_name
          FROM customer_favorites cf
          LEFT JOIN restaurants r ON cf.favorite_type = 'restaurant' AND r.id = cf.favorite_id
@@ -72,6 +73,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
                 'price' => (float) $row['item_price'],
                 'is_veg' => (bool) $row['item_is_veg'],
                 'restaurant_id' => (int) $row['item_restaurant_id'],
+                // migration 94, item #17 — see restaurants/menu.php's kdoc.
+                // mi.unit_type has a NOT NULL schema default ('piece'), so
+                // this is only null for a row where the LEFT JOIN itself
+                // matched nothing (shouldn't happen here — the $row['item_name']
+                // === null continue above already filters that case out —
+                // but the ?? fallback costs nothing and matches every other
+                // endpoint's defensive convention for this same column).
+                'unit_type' => $row['item_unit_type'] ?? 'piece',
+                'unit_quantity' => $row['item_unit_quantity'] ?? null,
                 'restaurant_name' => $row['item_restaurant_name'],
             ];
         }

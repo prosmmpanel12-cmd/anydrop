@@ -14,6 +14,7 @@ import com.anydrop.rider.R
 import com.anydrop.rider.databinding.ActivityOrderDetailBinding
 import com.anydrop.rider.network.ApiClient
 import com.anydrop.rider.network.OrderDetail
+import com.anydrop.rider.util.DeliveryCache
 import kotlinx.coroutines.launch
 
 /**
@@ -125,15 +126,35 @@ class RiderOrderDetailActivity : AppCompatActivity() {
                 val response = api.getOrderDetail(orderId)
                 val result = if (response.isSuccessful) response.body()?.data?.order else null
                 if (result != null) {
-                    render(result)
+                    DeliveryCache.save(this@RiderOrderDetailActivity, result)
+                    render(result, fromCache = false)
                 } else {
-                    showError()
+                    showErrorOrCached(orderId)
                 }
             } catch (e: Exception) {
-                showError()
+                // Deep Plan §27 (item #15) — most likely a dropped
+                // connection reaching this screen mid-delivery, not
+                // necessarily the order actually moving on server-side.
+                // Fall back to the last successfully loaded detail for
+                // this exact order rather than a bare error screen.
+                showErrorOrCached(orderId)
             } finally {
                 binding.orderDetailProgress.visibility = View.GONE
             }
+        }
+    }
+
+    /** Falls back to DeliveryCache when one exists for this exact order
+     *  id; only shows the hard error screen when there's genuinely
+     *  nothing to fall back on (e.g. this rider never successfully
+     *  loaded this order's detail even once — freshly assigned, first
+     *  ever load, offline from the very start). */
+    private fun showErrorOrCached(orderId: Int) {
+        val cached = DeliveryCache.get(this, orderId)
+        if (cached != null) {
+            render(cached, fromCache = true)
+        } else {
+            showError()
         }
     }
 
@@ -143,13 +164,15 @@ class RiderOrderDetailActivity : AppCompatActivity() {
         // while this screen was open) or was never this rider's order
         // to begin with — either way, nothing here to keep showing.
         binding.orderDetailScroll.visibility = View.GONE
+        binding.orderDetailCachedBanner.visibility = View.GONE
         binding.orderDetailErrorText.visibility = View.VISIBLE
     }
 
-    private fun render(order: OrderDetail) {
+    private fun render(order: OrderDetail, fromCache: Boolean) {
         this.order = order
         binding.orderDetailErrorText.visibility = View.GONE
         binding.orderDetailScroll.visibility = View.VISIBLE
+        binding.orderDetailCachedBanner.visibility = if (fromCache) View.VISIBLE else View.GONE
 
         val (pillBg, pillFg, pillLabel) = when (order.status) {
             "picked_up" -> Triple(R.color.status_approved_bg, R.color.status_approved_fg, getString(R.string.status_picked_up))

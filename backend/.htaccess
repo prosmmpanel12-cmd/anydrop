@@ -6,6 +6,10 @@ RewriteRule ^api/v1/auth/customer/email/request-otp/?$ api/v1/auth/customer-requ
 RewriteRule ^api/v1/auth/customer/email/verify-otp/?$ api/v1/auth/customer-verify-otp.php [L,QSA]
 RewriteRule ^api/v1/restaurants/?$ api/v1/restaurants/list.php [L,QSA]
 RewriteRule ^api/v1/restaurants/([0-9]+)/menu/?$ api/v1/restaurants/menu.php?id=$1 [L,QSA]
+# Item #18 (cart upsell, 2026-09-16) — restaurant-scoped variant of
+# home/popular-items.php, for the cart sheet's "add more from this
+# restaurant" row.
+RewriteRule ^api/v1/restaurants/([0-9]+)/suggested-items/?$ api/v1/restaurants/suggested-items.php?id=$1 [L,QSA]
 RewriteRule ^api/v1/search/?$ api/v1/search/search.php [L,QSA]
 RewriteRule ^api/v1/system/app-version/?$ api/v1/system/app-version.php [L,QSA]
 RewriteRule ^api/v1/home/categories/?$ api/v1/home/categories.php [L,QSA]

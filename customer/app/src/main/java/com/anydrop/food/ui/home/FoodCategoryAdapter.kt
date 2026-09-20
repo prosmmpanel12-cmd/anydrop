@@ -6,6 +6,7 @@ import androidx.recyclerview.widget.RecyclerView
 import coil.load
 import com.anydrop.food.R
 import com.anydrop.food.databinding.ItemFoodCategoryBinding
+import com.anydrop.food.network.ApiClient
 import com.anydrop.food.network.FoodCategory
 
 /**
@@ -80,7 +81,7 @@ class FoodCategoryAdapter(
                 // with no admin-set icon.
                 binding.categoryIcon.setImageResource(R.drawable.ic_offer_tag)
             } else if (!category.iconUrl.isNullOrBlank()) {
-                binding.categoryIcon.load(category.iconUrl) {
+                binding.categoryIcon.load(resolveIconUrl(ctx, category.iconUrl)) {
                     placeholder(R.drawable.ic_restaurant)
                     error(R.drawable.ic_restaurant)
                     crossfade(true)
@@ -89,6 +90,31 @@ class FoodCategoryAdapter(
                 binding.categoryIcon.setImageResource(R.drawable.ic_restaurant)
             }
             binding.root.setOnClickListener { onClick(category) }
+        }
+    }
+
+    companion object {
+        /**
+         * item #21 (admin panel category icon upload/picker) — icon_url
+         * can now be a relative uploads/category_icons/... path, not just
+         * a pasted absolute URL, same "starts with http(s)://ish, prefix
+         * with the backend's static-file base otherwise" fix already
+         * applied in PromoBannerAdapter.kt's own resolveImageUrl() for
+         * the exact same category of bug (an admin-uploaded relative path
+         * silently failing to load because it was passed to Coil with no
+         * prefix — that one for promo banners, this one for category
+         * icons). Kept as a small local companion function rather than a
+         * shared util, same reasoning PromoBannerAdapter.kt's own
+         * resolveImageUrl() kdoc gives — no shared image-URL-resolution
+         * helper exists yet for this app to pull a common one from.
+         */
+        private fun resolveIconUrl(context: android.content.Context, iconUrl: String?): String? {
+            if (iconUrl.isNullOrBlank()) return iconUrl
+            return if (iconUrl.startsWith("http://") || iconUrl.startsWith("https://")) {
+                iconUrl
+            } else {
+                ApiClient.baseUrlForStaticFiles(context) + iconUrl
+            }
         }
     }
 }

@@ -696,6 +696,71 @@ function get_browsable_offers_for_restaurant(PDO $db, int $restaurantId, int $cu
 }
 
 /**
+ * Restaurant-wide promotional strip (features.md §6 — the "3 offers ⌄"
+ * row on the Customer app's restaurant-detail screen). Added 2026-09-19
+ * (item #22 follow-up) — previously fed by `restaurant_offers`, a bare
+ * title/description table only a demo cron ever wrote to (retired the
+ * same day, see recall.md); now built directly from real,
+ * restaurant-created `promo_offers` rows, so what a restaurant creates
+ * in the Offers tab is what customers actually see here.
+ *
+ * Deliberately broader than get_browsable_offers_for_restaurant() just
+ * above (which only feeds per-item/category menu-card badges): this is
+ * a marketing strip, not a per-item claim, so BOTH free_delivery and
+ * coupon_based offers ARE included here (unlike that function) — a
+ * customer benefits from knowing "type CODE50 for 50% off" or "free
+ * delivery today" exists, even though neither auto-applies to a
+ * specific item card the way a 'default' item/category offer does.
+ * Same date/time/customer eligibility checks as
+ * get_browsable_offers_for_restaurant() (a strip entry that's wrong
+ * about "is this live right now, for you" would be actively
+ * misleading, not just approximate); min_order_amount/usage-limit
+ * checks are skipped for the same "badge means exists+could apply, not
+ * already-qualifies" reasoning that function's own kdoc gives — the
+ * real, authoritative check stays price_cart() at cart/checkout time
+ * regardless of what shows here.
+ *
+ * Returned shape matches the old restaurant_offers-backed response
+ * exactly ({id, title, description}) so menu.php's response contract
+ * and every existing app build reading it needed zero shape changes:
+ *   title       — the restaurant's own free-text offer name
+ *                 (offers-create.php's `title` field, e.g. "Diwali
+ *                 Special") — NOT offer_badge_label()'s generic
+ *                 mechanic label, since that's sized for a small
+ *                 item-card pill, not a customer-facing strip headline.
+ *   description — the mechanic (offer_badge_label(), e.g. "50% OFF")
+ *                 plus, when relevant, the coupon code or a
+ *                 minimum-order note — the specifics a customer
+ *                 actually needs in order to use it.
+ */
+function get_offer_strip_for_restaurant(PDO $db, int $restaurantId, int $customerId): array
+{
+    $offers = get_date_eligible_offers_for_restaurant($db, $restaurantId);
+    $now = time();
+    $eligible = array_values(array_filter($offers, function ($offer) use ($db, $now, $customerId) {
+        if (!is_offer_time_eligible($offer, $now)) {
+            return false;
+        }
+        return is_offer_customer_eligible($db, $offer, $customerId);
+    }));
+
+    return array_map(function ($offer) {
+        $descriptionParts = [offer_badge_label($offer)];
+        if (($offer['apply_mode'] ?? 'default') === 'coupon_based' && !empty($offer['code'])) {
+            $descriptionParts[] = 'Use code ' . $offer['code'];
+        } elseif ((float) $offer['min_order_amount'] > 0) {
+            $trimmed = rtrim(rtrim(number_format((float) $offer['min_order_amount'], 2), '0'), '.');
+            $descriptionParts[] = 'On orders above ₹' . $trimmed;
+        }
+        return [
+            'id' => (int) $offer['id'],
+            'title' => $offer['title'],
+            'description' => implode(' · ', $descriptionParts),
+        ];
+    }, $eligible);
+}
+
+/**
  * Short display label for a menu-card offer tag / offers bottom sheet
  * row — intentionally terse (renders on a small pill, not a
  * paragraph), one line per offer_type mirroring offers-create.php's
@@ -715,6 +780,18 @@ function offer_badge_label(array $offer, int $itemId = 0, array $comboNames = []
             return $trimNum((float) $offer['discount_percent'], 1) . '% OFF';
         case 'flat_discount':
             return '₹' . $trimNum((float) $offer['discount_flat'], 2) . ' OFF';
+        // Item #22 follow-up (2026-09-19, get_offer_strip_for_restaurant())
+        // — free_delivery was previously never passed to this function
+        // (get_browsable_offers_for_restaurant() excludes it outright, and
+        // coupons/list.php only ever queries apply_mode='coupon_based'
+        // rows in practice); the strip is the first caller that
+        // legitimately shows a free_delivery offer, so this case didn't
+        // exist yet. Without it the switch's default case below would
+        // just repeat $offer['title'], producing a "Diwali Special ·
+        // Diwali Special"-style duplicate in the strip's title/mechanic
+        // join — this makes the mechanic half say something real instead.
+        case 'free_delivery':
+            return 'Free Delivery';
         case 'combo':
             // docs/40 Step 6 — a combo pill can't just repeat the type or
             // the offer's own title the way the default case below does:

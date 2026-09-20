@@ -40,6 +40,7 @@ require_once __DIR__ . '/../../../lib/response.php';
 require_once __DIR__ . '/../../../lib/auth.php';
 require_once __DIR__ . '/../../../lib/offers.php';
 require_once __DIR__ . '/../../../lib/menu_item_availability.php';
+require_once __DIR__ . '/../../../lib/rate_limit_public.php';
 
 header('Access-Control-Allow-Origin: *');
 header('Cache-Control: max-age=60');
@@ -47,6 +48,12 @@ header('Cache-Control: max-age=60');
 if ($_SERVER['REQUEST_METHOD'] !== 'GET') {
     respond_error('method_not_allowed', 405);
 }
+
+// Security-audit item #3 remainder (migration 90) — checked before any
+// other work, same "cheap check first" placement as search.php and
+// restaurants/list.php. IP-keyed, independent of the customer-auth
+// check below (second layer, not a substitute for it).
+rate_limit_check_public('home_offers_browse');
 
 $owner = require_auth('customer');
 $customerId = (int) $owner['owner_id'];
@@ -101,7 +108,7 @@ $miStmt = $db->prepare(
     // needs below — the WHERE clause itself only filters the raw
     // is_available = 1 toggle, not the migration 62 time window.
     "SELECT id, name, image_url, price, is_veg, restaurant_id,
-            is_available, available_from, available_until
+            is_available, available_from, available_until, unit_type, unit_quantity
      FROM menu_items
      WHERE restaurant_id IN ($placeholders) AND deleted_at IS NULL AND is_available = 1"
 );
@@ -158,6 +165,9 @@ foreach ($restaurantIds as $rid) {
             'price' => (float) $mi['price'],
             'is_veg' => (bool) $mi['is_veg'],
             'offer_tag' => offer_badge_label($badgeOffer, (int) $mi['id'], $comboIndex['names']),
+            // migration 94, item #17 — see restaurants/menu.php's kdoc.
+            'unit_type' => $mi['unit_type'],
+            'unit_quantity' => $mi['unit_quantity'] ?? null,
         ];
     }
 

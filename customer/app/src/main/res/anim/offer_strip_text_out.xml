@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Item #22 follow-up (2026-09-19) — the outgoing half of
+    OfferStripCarouselView's "next offer" transition, paired with
+    offer_strip_text_in.xml. Slides up and out (mirrors the incoming
+    text sliding up into place) rather than down, so the two together
+    read as one line being pushed out by the next, "ticker" style.
+-->
+<set xmlns:android="http://schemas.android.com/apk/res/android"
+    android:interpolator="@android:anim/accelerate_interpolator">
+    <translate
+        android:fromYDelta="0dp"
+        android:toYDelta="-10dp"
+        android:duration="280"
+        android:fillAfter="true" />
+    <alpha
+        android:fromAlpha="1"
+        android:toAlpha="0"
+        android:duration="280"
+        android:fillAfter="true" />
+</set>

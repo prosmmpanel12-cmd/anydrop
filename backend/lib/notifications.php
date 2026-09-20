@@ -182,6 +182,63 @@ function fetch_notifications(
 }
 
 /**
+ * PENDING_FEATURES_PRIORITY_2026-09-12.md item #6 — backs the new
+ * in-app broadcast popup (Customer/Restaurant/Rider). Deliberately
+ * reuses the `notifications` table rather than re-deriving "does an
+ * active broadcast target this recipient" from `notification_broadcasts`
+ * + the area-fan-out logic admin/broadcast.php already ran once at send
+ * time — that table's own header comment is explicit that it's "a
+ * receipt, not a live query" and isn't meant to be re-evaluated later.
+ * The per-recipient `notifications` row admin/broadcast.php's
+ * create_notification() call already writes for every recipient at
+ * send time (`type = 'promo'`, `data_json` carrying `image_url`/`link`
+ * when present) is the actual per-recipient delivery record, and
+ * `'promo'` is a type this codebase only ever writes from that one call
+ * site (grep-confirmed) — so filtering on it here can't accidentally
+ * surface some other, non-broadcast notification as a popup.
+ *
+ * Returns the single newest 'promo' notification for this recipient,
+ * or null if they've never received one. The client compares this
+ * row's `id` against a locally-stored "last seen" id (see
+ * PENDING_FEATURES_PRIORITY_2026-09-12.md item #6's own note on why
+ * this is a local-SharedPreferences dedup rather than a new
+ * server-side `broadcast_seen` table) to decide whether to show it —
+ * this function itself does no seen/unseen filtering, since it has no
+ * concept of what a given device has already shown.
+ */
+function fetch_latest_broadcast(string $recipientType, int $recipientId): ?array
+{
+    $db = Database::get();
+    $stmt = $db->prepare(
+        "SELECT id, title, body, data_json, created_at
+         FROM notifications
+         WHERE recipient_type = :rt AND recipient_id = :rid AND type = 'promo'
+         ORDER BY created_at DESC, id DESC
+         LIMIT 1"
+    );
+    $stmt->execute(['rt' => $recipientType, 'rid' => $recipientId]);
+    $row = $stmt->fetch();
+    if (!$row) {
+        return null;
+    }
+
+    $data = $row['data_json'] !== null ? json_decode($row['data_json'], true) : [];
+
+    return [
+        'id' => (int) $row['id'],
+        'title' => $row['title'],
+        'body' => $row['body'],
+        // Same keys admin/broadcast.php's create_notification() call
+        // actually writes ('image_url', 'link') — not renamed here, so
+        // there's exactly one place per key name is decided.
+        'image_url' => $data['image_url'] ?? null,
+        'link_url' => $data['link'] ?? null,
+        'created_at' => $row['created_at'],
+    ];
+}
+
+
+/**
  * Mark one notification read. Returns false (caller should 404) if it
  * doesn't exist or doesn't belong to this recipient — never lets one
  * recipient mark another's notification read via a guessed id.

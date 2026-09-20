@@ -39,7 +39,7 @@
  * the existing `payouts_view`/`payouts_manage` already shared by
  * Settlements/Rider Earnings/Platform Ledger/Commission Rules.
  *
- * STATUS: 🟡 BUILT 2026-09-05, extended 2026-09-09 (migration 76) with
+ * STATUS: 🟡 BUILT 2026-09-05, extended 2026-09-09 (migration 76b) with
  * monthly batch pay — NOT build/device-verified, same standing sandbox
  * limitation as every other admin page in this project (no PHP CLI/
  * live DB here). Needs migrations 74+76 run, then a live click-through:
@@ -53,7 +53,7 @@
  * Approve Selected in one click (batch_approve), or select multiple
  * 'approved' rows and Batch Process Selected — a modal collects EACH
  * rider's own reference/screenshot (never one shared reference, see
- * migration 76's kdoc for why), then batch_processing stamps all of
+ * migration 76b's kdoc for why), then batch_processing stamps all of
  * them with one shared payout_batch_id (grouping tag only) and moves
  * them to 'processing' individually. The new "Past Batches" card lets
  * the admin Complete an entire batch in one click once every row in it
@@ -79,7 +79,7 @@ const MAX_PAYOUT_SCREENSHOT_BYTES = 5 * 1024 * 1024; // 5 MB — same cap as set
 const PAYOUT_SCREENSHOT_MIME = ['image/jpeg' => 'jpg', 'image/png' => 'png', 'image/webp' => 'webp'];
 
 /**
- * App-owner ask, 2026-09-09 (migration 76): same optional transfer-proof
+ * App-owner ask, 2026-09-09 (migration 76b): same optional transfer-proof
  * screenshot settlements.php's save_settlement_screenshot() already
  * offers for restaurant Pay Now — same size cap, same real-content MIME
  * sniff via finfo, same "no crop, save as-is" behavior. Duplicated
@@ -181,7 +181,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         } elseif ($formAction === 'batch_processing') {
             // App-owner ask, 2026-09-09: monthly batch pay. Every
             // selected request keeps its OWN reference/screenshot (see
-            // migration 76's kdoc — a single bank transfer can't cover
+            // migration 76b's kdoc — a single bank transfer can't cover
             // N different riders with one UTR); only the grouping tag
             // (payout_batch_id) is shared, purely for the admin UI's
             // "these were processed together" history view.

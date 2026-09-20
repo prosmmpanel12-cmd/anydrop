@@ -157,6 +157,20 @@
             android:name=".ui.profile.FaqsActivity"
             android:exported="false" />
 
+        <!-- PENDING_FEATURES_PRIORITY_2026-09-12.md item #5 — Support
+             Ticket System, Customer entry point -->
+        <activity
+            android:name=".ui.profile.SupportTicketsActivity"
+            android:exported="false" />
+
+        <activity
+            android:name=".ui.profile.RaiseSupportTicketActivity"
+            android:exported="false" />
+
+        <activity
+            android:name=".ui.profile.SupportTicketDetailActivity"
+            android:exported="false" />
+
         <activity
             android:name=".ui.profile.FeedbackActivity"
             android:exported="false" />

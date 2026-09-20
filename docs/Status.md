@@ -5200,3 +5200,146 @@ detail: `docs/rider/126_Handover_2026-09-10_CashFlowPages_Merged_
 NotVerified.md`. Same standing sandbox limitation — static checks
 only (brace/paren balance, manual read-through), nothing run against a
 real PHP/MySQL instance.
+
+---
+
+## 2026-09-12 — `PENDING_FEATURES_PRIORITY_2026-09-12.md` item #1: `otp_length` split into `otp_length` (pickup) + `login_otp_length` (login/bank) — NOT build/device-verified
+
+**First pass this session got it backwards** — standardized both login
+and pickup OTP on 4 digits, on the (wrong) assumption that the shared
+`otp_length` DB row was already live at 4 with no behavior impact. App
+owner flagged that login OTP is 6 digits and the apps error below 6.
+Checked the Android source directly: Restaurant and Rider apps'
+`OtpVerifyActivity` use six hardcoded auto-advancing digit boxes that
+block submission below 6 characters, and the Rider bank-details OTP
+dialog's `inputBankOtp` field has `maxLength="6"`. A 4-digit code would
+have locked users out of both flows. Reverted immediately.
+
+**Actual root cause, found on the revert:** login OTP and pickup OTP
+were reading the *same* `app_settings` key, `otp_length` — only their
+PHP-level fallback differed (6 vs 4), which is why nothing broke yet:
+no DB row for that key exists in production today, so each endpoint
+was silently falling back to its own hardcoded default. But migration
+85 seeds that shared key to `4` — the day that migration actually runs
+against a live DB, every login/bank-OTP screen breaks at once, since
+`get_setting()` resolves one value per key regardless of which file
+asked.
+
+**Real fix — split the key:**
+- New setting `login_otp_length` (default 6), now used by
+  `customer-request-otp.php`, `rider-request-otp.php`,
+  `restaurant-request-otp.php`, `payout-bank-details-request-otp.php`.
+- `otp_length` (unchanged, default 4) stays pickup/delivery-only —
+  only `orders/create.php` reads it, matching `01_schema.sql`'s
+  original intent ("Length of delivery OTP").
+- New `backend/sql/87_migration_login_otp_length_setting.sql` seeds
+  `login_otp_length` = 6 and corrects migration 85's now-stale
+  `otp_length` description via an `UPDATE` (migration 85's own INSERT
+  is left untouched — not editing a shipped migration file's history).
+
+**Verification:** static read-through of all 5 PHP call sites plus a
+grep-confirmed check of the Android OTP-entry layouts/activities
+(`otpDigit1..otpDigit6`, `maxLength="6"`). No PHP CLI or MySQL in this
+sandbox, so migration 87 itself has not been run for real.
+
+**NEXT:** `PENDING_FEATURES_PRIORITY_2026-09-12.md` item #2 — the full
+build/device/live-DB verification pass (every pending migration through
+87 against a real DB — including this new one — `php -l`/live-request
+check on every touched file, real Gradle builds for all three apps,
+live click-through of a COD order, a UPI order, and the full rider
+accept→pickup→deliver→settle→refund path, and
+`backfill-cod-payout-payable.php` dry-run then live run). Confirmed
+firsthand this session that this sandbox genuinely cannot do any of
+that (`apt-get install php-cli` fails, no network) — flagged in that
+doc as the single biggest risk on the platform right now.
+
+---
+
+## 2026-09-12 (continued) — item #2: static-only structural pass across the whole backend (real build/DB/Gradle verification still fully blocked)
+
+Since real verification is off the table in this sandbox (confirmed:
+no PHP CLI, no MySQL/MariaDB/SQLite, no Docker, no network), did the
+closest available substitute — a from-scratch Python structural
+checker (brace/paren/bracket/quote balance; no real PHP grammar, just
+structure) run across every file in `backend/`, all 256 `.php` files.
+
+**12 files flagged, all traced to source and confirmed false
+positives** — every one was a literal apostrophe in visible HTML text
+(`restaurant's`, `doesn't`, `can't`, `isn't`, etc.) or, in
+`rider-map.php`'s case, a JS regex character class
+(`/[&<>"']/g`) — both things a checker with no PHP/HTML/JS
+mode-switching misreads as PHP string delimiters. No real PHP
+structural bugs found in the backend.
+
+**One real, non-false-positive finding** from the same pass, applied
+to all 93 SQL migration files (86 plain-numbered + 7 letter-suffixed
+variants; also came back clean on paren/quote balance): **three
+migration numbers were each used twice — 42, 43, and 76 — and 77 was
+skipped entirely. This has since been fixed.**
+
+Checked table-level overlap within each pair first — none found, each
+file in a pair touched distinct tables, so it was never a
+data-corruption risk on its own, just a bookkeeping gap. Fixed by
+renaming the later-assigned file in each pair to this repo's existing
+`<number><letter>_` convention (already used for 11b/11c/12b/66b):
+- `42_migration_refund_system.sql` → `42b_migration_refund_system.sql`
+  (kept: `42_migration_paytm_autoverify_dedupe.sql`, confirmed via
+  recall.md's dated session log as the earlier of the two)
+- `43_migration_customer_wallet.sql` → `43b_migration_customer_wallet.sql`
+  (kept: `43_migration_dedupe_payment_providers.sql`)
+- `76_migration_rider_payout_batch.sql` → `76b_migration_rider_payout_batch.sql`
+  (kept: `76_migration_notification_type_account.sql`, dated
+  2026-09-05 vs. payout-batch's 2026-09-09)
+
+Every prose reference to the old number was checked against both
+candidate files' actual content before being updated, so the renamed
+files' own header comments and every dependent PHP/doc reference now
+say 42b/43b/76b, while references to the untouched paytm/dedupe/
+notification-type migrations were left as-is. 77 is intentionally
+left unfilled, matching the repo's own precedent of not backfilling
+gaps. **Still needed:** run 42b/43b/76b on a real DB (after their
+same-numbered base migration, before the next plain number) — not
+verifiable in this sandbox.
+
+**Still fully blocked, needs the app owner's real environment:**
+running any migration for real, `php -l`, Gradle builds for all three
+Android apps, and every live click-through in item #2's original
+scope. Nothing about this pass changes that — it only ruled out one
+category of risk (gross PHP structural breakage) and surfaced one
+genuinely new, previously-unflagged issue (the migration numbering
+collision).
+
+---
+
+## Item #3 (Security Hardening) — one gap closed, 2026-09-12
+
+Grepped every password-based login endpoint before starting.
+`admin/login.php` (migration 51) and `rider-signup.php`/
+`restaurant-signup.php` (migration 70, `lib/rate_limit.php`) already
+had protection; `restaurant-login.php` and `restaurant-staff-login.php`
+did not — zero attempt counter, zero lockout, zero IP throttle,
+despite guarding restaurant owner and staff accounts (payout bank
+details, order data) with plain `password_verify()`.
+
+**Fixed:**
+- Migration `88_migration_restaurant_login_rate_limit.sql` — adds
+  `failed_login_attempts`/`locked_until` to `restaurants` and
+  `restaurant_staff`, plus a new shared `login_attempts` table keyed
+  by `actor_type` so one IP spraying both login endpoints is
+  throttled as one attacker, not two separate budgets.
+- New `backend/lib/login_throttle.php` — generalizes
+  `admin_login_throttle.php`'s existing per-account-lockout +
+  per-IP-throttle design over a `$table` parameter (allow-listed
+  against SQL injection) instead of hardcoding `admins`.
+- Both endpoints rewritten to check IP throttle → account lockout →
+  password, in that order, with the same generic `invalid_credentials`
+  for any unknown-identifier/wrong-password case (no account-existence
+  leak) and distinct `account_locked`/`too_many_attempts` once a
+  specific target is already evident.
+
+Balance-checked (braces/parens) on all touched PHP — **not
+lint/build/live-DB verified**, same sandbox limitation as item #2.
+Full detail and the remaining open sub-items (HMAC signing, SSL
+pinning, Play Integrity, general rate limiting on the rest of the API,
+root/debugger detection, Maps key restriction) are in
+`PENDING_FEATURES_PRIORITY_2026-09-12.md` item #3.

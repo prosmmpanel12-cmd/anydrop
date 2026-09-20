@@ -67,13 +67,8 @@ interface ApiService {
     @POST("restaurant/orders-status.php")
     suspend fun updateStatus(@Query("id") orderId: Int, @Body body: StatusUpdateBody): Response<ApiResponse<OrderResult>>
 
-    /** POST /api/v1/restaurant/pickup-otp-resend.php — no body. Re-sends
-     *  the existing pickup_otp (does not generate a new one) via in-app
-     *  notification + email. 409 invalid_state once the order is past
-     *  rider_assigned, 429 resend_cooldown with retry_after_seconds in
-     *  data inside the 30s window — see that endpoint's own kdoc. */
-    @POST("restaurant/pickup-otp-resend.php")
-    suspend fun resendPickupOtp(@Query("id") orderId: Int): Response<ApiResponse<ResendOtpResult>>
+    // (Pickup OTP resend removed 2026-09-12 — restaurant/pickup-otp-
+    // resend.php no longer exists; resend is rider-triggered only now.)
 
     @GET("restaurant/dashboard.php")
     suspend fun getDashboard(): Response<ApiResponse<DashboardResult>>
@@ -298,4 +293,25 @@ interface ApiService {
 
     @GET("restaurant/orders-track.php")
     suspend fun trackOrder(@Query("id") orderId: Int): Response<ApiResponse<RestaurantTrackResult>>
+
+    // ---- Support Ticket System, Restaurant entry point
+    // (PENDING_FEATURES_PRIORITY_2026-09-12.md item #5) ----
+
+    @GET("restaurant/support-tickets.php")
+    suspend fun getSupportTickets(): Response<ApiResponse<SupportTicketListResult>>
+
+    @POST("restaurant/support-tickets.php")
+    suspend fun raiseSupportTicket(@Body body: RaiseTicketBody): Response<ApiResponse<RaiseTicketResult>>
+
+    @GET("restaurant/support-ticket-detail.php")
+    suspend fun getSupportTicketDetail(@Query("ticket_id") ticketId: Int): Response<ApiResponse<SupportTicketDetailResult>>
+
+    @POST("restaurant/support-ticket-detail.php")
+    suspend fun replySupportTicket(@Body body: ReplyTicketBody): Response<ApiResponse<ReplyTicketResult>>
+
+    // ---- In-app Broadcast Popup (PENDING_FEATURES_PRIORITY_2026-09-12.md
+    // item #6) ----
+
+    @GET("restaurant/broadcast-latest.php")
+    suspend fun getLatestBroadcast(): Response<ApiResponse<BroadcastLatestResult>>
 }

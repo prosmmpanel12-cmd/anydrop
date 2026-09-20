@@ -15,6 +15,7 @@ import com.anydrop.food.databinding.ItemPopularDishBinding
 import com.anydrop.food.network.ApiClient
 import com.anydrop.food.network.PopularItem
 import com.anydrop.food.network.toMenuItem
+import com.anydrop.food.util.UnitLabelFormatter
 
 /**
  * "Popular dishes near you" horizontal row on Home, between the filter
@@ -84,7 +85,7 @@ class PopularItemsAdapter(
 
         fun bind(item: PopularItem) {
             binding.dishName.text = item.name
-            binding.dishPrice.text = "₹${item.price.toInt()}"
+            binding.dishPrice.text = UnitLabelFormatter.formatPriceWithUnit(item.price, item.unitType, item.unitQuantity)
             binding.dishVegDot.setBackgroundResource(
                 if (item.isVeg) R.drawable.dot_veg_fill else R.drawable.dot_nonveg_fill
             )

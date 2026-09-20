@@ -54,7 +54,7 @@ from docs)
   the actual FK (not an ENUM on `restaurants`, and NOT the same table
   as `menu_categories` or `food_categories` — migration 32's own
   header explicitly warns against confusing these three).
-- `backend/sql/42_migration_refund_system.sql` — read `refunds` table
+- `backend/sql/42b_migration_refund_system.sql` — read `refunds` table
   definition directly to confirm `order_id`/`refunded_at`/`amount`
   column names before joining through it for the filtered Refunds
   figure in Revenue.

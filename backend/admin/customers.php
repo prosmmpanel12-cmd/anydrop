@@ -7,7 +7,7 @@
  * orders), suspend/reactivate (customers.is_active — same column the
  * customer-app login already checks), and soft delete.
  *
- * Item 26 (Customer Wallet, recall.md section 18; migration 43) —
+ * Item 26 (Customer Wallet, recall.md section 18; migration 43b) —
  * added 2026-08-23: each customer's detail modal now also shows their
  * wallet balance + last 5 transactions, and (gated on the separate
  * `wallets_manage` permission) an admin credit/debit adjustment form
@@ -34,7 +34,7 @@ $admin = admin_require_login();
 admin_require_permission($admin, 'customers_view');
 $canSuspend = admin_has_permission($admin['id'], 'customers_suspend');
 $canDelete = admin_has_permission($admin['id'], 'customers_delete');
-// Item 26 — Customer Wallet (recall.md section 18; migration 43).
+// Item 26 — Customer Wallet (recall.md section 18; migration 43b).
 // Deliberately separate permission pair from customers_view/suspend —
 // a wallet adjustment moves real money into a customer's balance,
 // a distinct blast radius from suspend/delete.

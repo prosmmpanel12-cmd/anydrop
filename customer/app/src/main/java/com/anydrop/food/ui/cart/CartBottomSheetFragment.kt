@@ -6,6 +6,7 @@ import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import com.google.android.material.bottomsheet.BottomSheetBehavior
 import com.google.android.material.bottomsheet.BottomSheetDialogFragment
@@ -88,13 +89,15 @@ class CartBottomSheetFragment : BottomSheetDialogFragment() {
         super.onViewCreated(view, savedInstanceState)
 
         adapter = RestaurantCartAdapter(
+            lifecycleScope = lifecycleScope,
             onChanged = { refresh() },
             onCheckout = { cart -> openCheckout(cart) },
             onClear = { cart ->
                 CartManager.removeCart(cart.restaurantId)
                 com.anydrop.food.data.CartSyncManager.scheduleSync(requireContext())
                 refresh()
-            }
+            },
+            onSuggestionAdded = { refresh() }
         )
         binding.restaurantCartList.layoutManager = LinearLayoutManager(requireContext())
         binding.restaurantCartList.adapter = adapter

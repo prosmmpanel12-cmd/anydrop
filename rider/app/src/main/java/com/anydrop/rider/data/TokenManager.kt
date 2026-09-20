@@ -64,6 +64,16 @@ class TokenManager(context: Context) {
 
     fun isLoggedIn(): Boolean = !getToken().isNullOrEmpty()
 
+    // PENDING_FEATURES_PRIORITY_2026-09-12.md item #6 — local dedup for
+    // the in-app broadcast popup. See the Customer app's TokenManager
+    // for the full rationale (local-only, not a server-side
+    // broadcast_seen table).
+    fun getLastSeenBroadcastId(): Int = prefs.getInt(KEY_LAST_SEEN_BROADCAST_ID, -1)
+
+    fun setLastSeenBroadcastId(id: Int) {
+        prefs.edit().putInt(KEY_LAST_SEEN_BROADCAST_ID, id).apply()
+    }
+
     fun clear() {
         prefs.edit().clear().apply()
     }
@@ -76,5 +86,6 @@ class TokenManager(context: Context) {
         private const val KEY_REJECTION_REASON = "rejection_reason"
         private const val KEY_IS_ONLINE = "is_online"
         private const val KEY_DOCUMENTS_STATUS = "documents_status"
+        private const val KEY_LAST_SEEN_BROADCAST_ID = "last_seen_broadcast_id"
     }
 }

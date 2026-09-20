@@ -10,6 +10,7 @@ import android.text.TextWatcher
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.widget.ArrayAdapter
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.lifecycleScope
@@ -906,6 +907,34 @@ class MenuFragment : Fragment() {
         dialogBinding.inputItemDescription.setText(existingItem?.description ?: "")
         dialogBinding.switchIsVeg.isChecked = existingItem?.isVeg ?: true
 
+        // item #22 (2026-09-19) — bestseller/spicy/kids-choice/discount.
+        // Same "existing value or a sane default for a brand-new item"
+        // pattern as switchIsVeg above; discount defaults to blank (not
+        // "0") on a new item so the field doesn't look pre-filled with a
+        // value nobody chose, same reasoning inputItemUnitQuantity's blank
+        // default already uses.
+        dialogBinding.switchIsBestseller.isChecked = existingItem?.isBestseller ?: false
+        dialogBinding.switchIsSpicy.isChecked = existingItem?.isSpicy ?: false
+        dialogBinding.switchIsKidsChoice.isChecked = existingItem?.isKidsChoice ?: false
+        dialogBinding.inputItemDiscountPercent.setText(
+            existingItem?.discountPercent?.takeIf { it > 0.0 }?.let {
+                if (it == it.toInt().toDouble()) it.toInt().toString() else it.toString()
+            } ?: ""
+        )
+
+        // migration 94, item #17 — fixed list, no network call needed
+        // (unlike inputMenuItemPicker's server-backed adapter in
+        // OfferManagerActivity — this is a static enum, not restaurant
+        // data). Adapter set once per dialog open; selecting a row fills
+        // the field with its display label, but what's actually saved
+        // is UNIT_TYPE_WIRE_VALUES at the same index — see saveItem().
+        dialogBinding.inputItemUnitType.setAdapter(
+            ArrayAdapter(requireContext(), android.R.layout.simple_list_item_1, UNIT_TYPE_DISPLAY_LABELS)
+        )
+        val existingUnitTypeIndex = UNIT_TYPE_WIRE_VALUES.indexOf(existingItem?.unitType ?: "piece").let { if (it >= 0) it else 0 }
+        dialogBinding.inputItemUnitType.setText(UNIT_TYPE_DISPLAY_LABELS[existingUnitTypeIndex], false)
+        dialogBinding.inputItemUnitQuantity.setText(existingItem?.unitQuantity ?: "")
+
         pickedItemPhotoUri = null
         currentItemDialogBinding = dialogBinding
         val existingItemImageUrl = existingItem?.imageUrl
@@ -975,6 +1004,17 @@ class MenuFragment : Fragment() {
             val price = priceText.toDoubleOrNull()
             val description = dialogBinding.inputItemDescription.text?.toString()?.trim()
             val isVeg = dialogBinding.switchIsVeg.isChecked
+            // migration 94, item #17 — map the selected display label
+            // back to its wire value by shared index; falls back to
+            // "piece" (index 0) if the field is somehow left blank
+            // (shouldn't happen — pre-filled above — but this field has
+            // no name/price-style validation block below it, so a safe
+            // default here rather than a validation error is the right
+            // failure mode for a cosmetic field).
+            val unitTypeLabel = dialogBinding.inputItemUnitType.text?.toString()
+            val unitTypeIndex = UNIT_TYPE_DISPLAY_LABELS.indexOf(unitTypeLabel).let { if (it >= 0) it else 0 }
+            val unitType = UNIT_TYPE_WIRE_VALUES[unitTypeIndex]
+            val unitQuantity = dialogBinding.inputItemUnitQuantity.text?.toString()?.trim().orEmpty()
 
             if (name.isEmpty() || price == null || price <= 0.0) {
                 InAppNotifier.show(activity, getString(R.string.menu_save_failed), InAppNotifier.Type.ERROR)
@@ -991,7 +1031,19 @@ class MenuFragment : Fragment() {
             // resolved differently for create vs. update.
             val availableFrom = dialogBinding.inputItemAvailableFrom.tag as? String
             val availableUntil = dialogBinding.inputItemAvailableUntil.tag as? String
-            saveItem(existingItem, targetCategoryId, name, price, description, isVeg, pickedItemPhotoUri, selectedTags, availableFrom, availableUntil)
+            // item #22 (2026-09-19) — bestseller/spicy/kids-choice are
+            // plain switch reads, same as isVeg above. Discount is a free
+            // numeric field; a blank field means "no discount" (0.0), same
+            // "empty text -> the field's neutral value" stance
+            // unitQuantity's blank-clears-to-null already takes, just with
+            // 0.0 instead of null since discount_percent is never nullable
+            // in the schema.
+            val isBestseller = dialogBinding.switchIsBestseller.isChecked
+            val isSpicy = dialogBinding.switchIsSpicy.isChecked
+            val isKidsChoice = dialogBinding.switchIsKidsChoice.isChecked
+            val discountPercent = dialogBinding.inputItemDiscountPercent.text?.toString()?.trim()
+                ?.toDoubleOrNull()?.coerceIn(0.0, 90.0) ?: 0.0
+            saveItem(existingItem, targetCategoryId, name, price, description, isVeg, pickedItemPhotoUri, selectedTags, availableFrom, availableUntil, unitType, unitQuantity, isBestseller, isSpicy, isKidsChoice, discountPercent)
             itemDialog.dismiss()
         }
         itemDialog.show()
@@ -1139,7 +1191,13 @@ class MenuFragment : Fragment() {
         photoUri: Uri?,
         tags: List<String>,
         availableFrom: String?,
-        availableUntil: String?
+        availableUntil: String?,
+        unitType: String,
+        unitQuantity: String,
+        isBestseller: Boolean,
+        isSpicy: Boolean,
+        isKidsChoice: Boolean,
+        discountPercent: Double
     ) {
         viewLifecycleOwner.lifecycleScope.launch {
             try {
@@ -1166,7 +1224,13 @@ class MenuFragment : Fragment() {
                             imageUrl = imageUrlToSave,
                             tags = tags,
                             availableFrom = availableFrom,
-                            availableUntil = availableUntil
+                            availableUntil = availableUntil,
+                            unitType = unitType,
+                            unitQuantity = unitQuantity.ifBlank { null },
+                            isBestseller = isBestseller,
+                            isSpicy = isSpicy,
+                            isKidsChoice = isKidsChoice,
+                            discountPercent = discountPercent
                         )
                     ).isSuccessful
                 } else {
@@ -1181,7 +1245,17 @@ class MenuFragment : Fragment() {
                             imageUrl = imageUrlToSave,
                             tags = tags,
                             availableFrom = availableFrom ?: "",
-                            availableUntil = availableUntil ?: ""
+                            availableUntil = availableUntil ?: "",
+                            unitType = unitType,
+                            // "" explicitly clears a previously-set quantity —
+                            // same empty-string-clears convention
+                            // availableFrom/availableUntil already use on
+                            // this body, per menu-items-update.php's kdoc.
+                            unitQuantity = unitQuantity,
+                            isBestseller = isBestseller,
+                            isSpicy = isSpicy,
+                            isKidsChoice = isKidsChoice,
+                            discountPercent = discountPercent
                         )
                     ).isSuccessful
                 }
@@ -1278,5 +1352,12 @@ class MenuFragment : Fragment() {
         private const val SEARCH_DEBOUNCE_MS = 400L
         // §5 — "once a restaurant has 5+ categories."
         private const val TAB_STRIP_MIN_CATEGORIES = 5
+        // migration 94, item #17 — app owner's call (2026-09-15): "sab
+        // option like zomato swiggy". Fixed order matches the wire
+        // value each maps to 1:1 (index into this list == index into
+        // UNIT_TYPE_WIRE_VALUES) — never re-sorted, since that would
+        // desync the two lists.
+        private val UNIT_TYPE_DISPLAY_LABELS = listOf("Piece", "Plate", "Bowl", "Dozen", "Gram", "Kg", "Ml", "Litre")
+        private val UNIT_TYPE_WIRE_VALUES = listOf("piece", "plate", "bowl", "dozen", "gram", "kg", "ml", "litre")
     }
 }

@@ -25,6 +25,17 @@
  * Gated on `settings_manage`, already seeded by migration 29 — no new
  * RBAC migration needed, same pattern payment-gateways.php and
  * email-providers.php already document for their own permission keys.
+ *
+ * Item #P0-7 hardening, 2026-09-13 (pending-features priority list;
+ * see docs/AnyDrop_Merged_Admin_Geographic_Scale_Plan_2026-09-13.md,
+ * and all-settings.php's matching header comment for the fuller
+ * writeup). The service-account JSON pasted here is a real credential
+ * (Google service-account private key) — saving or clearing it is now
+ * Super-Admin-only regardless of a narrower role's `settings_manage`
+ * permission, checked server-side on both the save and clear actions
+ * (never trust that the form was hidden client-side). "Send a test
+ * push" stays open to any `settings_manage` admin — that's an
+ * operational action using the existing key, not a credential change.
  */
 
 require_once __DIR__ . '/_bootstrap.php';
@@ -35,6 +46,7 @@ require_once __DIR__ . '/../lib/fcm.php';
 $admin = admin_require_login();
 admin_require_permission($admin, 'settings_manage');
 $db = Database::get();
+$isSuperAdmin = admin_is_super_admin((int) $admin['id']);
 
 $flash = null;
 $flashType = 'success';
@@ -46,7 +58,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     } else {
         $formAction = $_POST['form_action'] ?? '';
 
-        if ($formAction === 'save_service_account') {
+        if (in_array($formAction, ['save_service_account', 'clear_service_account'], true) && !$isSuperAdmin) {
+            $flash = 'The FCM service-account credential is Super-Admin-only and can\'t be changed from your account.';
+            $flashType = 'error';
+        } elseif ($formAction === 'save_service_account') {
             $pasted = trim($_POST['service_account_json'] ?? '');
             if ($pasted === '') {
                 $flash = 'Paste the service account JSON before saving.';
@@ -144,15 +159,21 @@ require __DIR__ . '/_layout_head.php';
     </div>
     <?php endif; ?>
 
+    <?php if (!$isSuperAdmin): ?>
+        <p class="muted" style="padding:10px;border-radius:8px;background:var(--bg-subtle,rgba(128,128,128,0.08));">
+            🔒 Saving or clearing this credential is Super-Admin-only. You can still view its status and send test pushes below.
+        </p>
+    <?php endif; ?>
+
     <form method="post">
         <input type="hidden" name="csrf_token" value="<?= admin_escape($csrf) ?>">
         <input type="hidden" name="form_action" value="save_service_account">
         <label class="field-label" for="sa-json">Service account JSON</label>
-        <textarea id="sa-json" name="service_account_json" rows="8" placeholder='{ "type": "service_account", "project_id": "...", "private_key": "...", "client_email": "...", ... }'></textarea>
+        <textarea id="sa-json" name="service_account_json" rows="8" placeholder='{ "type": "service_account", "project_id": "...", "private_key": "...", "client_email": "...", ... }' <?= $isSuperAdmin ? '' : 'disabled' ?>></textarea>
         <p class="muted" style="margin-top:6px">Paste the entire downloaded .json file's contents here, exactly as-is.</p>
-        <button type="submit" class="btn btn-primary" style="margin-top:8px">Save</button>
+        <button type="submit" class="btn btn-primary" style="margin-top:8px" <?= $isSuperAdmin ? '' : 'disabled' ?>>Save</button>
         <?php if ($currentDecoded): ?>
-        <button type="submit" form="clear-form" class="btn btn-outline danger" style="margin-top:8px">Clear saved key</button>
+        <button type="submit" form="clear-form" class="btn btn-outline danger" style="margin-top:8px" <?= $isSuperAdmin ? '' : 'disabled' ?>>Clear saved key</button>
         <?php endif; ?>
     </form>
     <form id="clear-form" method="post" onsubmit="return confirm('Remove the saved FCM service account? Push notifications will stop working until a new one is saved.');" style="display:none">

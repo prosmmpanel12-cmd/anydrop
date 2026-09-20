@@ -1,0 +1,100 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    PENDING_FEATURES_PRIORITY_2026-09-12.md item #7b (2026-09-13) —
+    one active-order card inside HomeFragment's currentOrdersList
+    RecyclerView. This is fragment_home.xml's old single static
+    `currentOrderCard` block, unchanged visually, just extracted into a
+    RecyclerView item now that a rider can hold more than one at once —
+    same ids (minus the `current` prefix collision with the old static
+    view group, since that group is gone), same bg_card_rounded card,
+    same status pill / restaurant / address / meta / view-details /
+    pickup / deliver buttons.
+-->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:layout_marginTop="10dp"
+    android:orientation="vertical"
+    android:background="@drawable/bg_card_rounded"
+    android:padding="18dp">
+
+    <TextView
+        android:id="@+id/orderStatusPill"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:background="@drawable/bg_status_pill"
+        android:paddingHorizontal="12dp"
+        android:paddingVertical="4dp"
+        android:textColor="@color/status_approved_fg"
+        android:textSize="11sp"
+        android:textStyle="bold"
+        tools:text="RIDER ASSIGNED" />
+
+    <TextView
+        android:id="@+id/orderRestaurant"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="10dp"
+        android:textColor="@color/text_primary"
+        android:textSize="16sp"
+        android:textStyle="bold"
+        tools:text="Spice Villa" />
+
+    <TextView
+        android:id="@+id/orderAddress"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="3dp"
+        android:textColor="@color/text_secondary"
+        android:textSize="13sp"
+        tools:text="Deliver to: 12 MG Road, Sector 4" />
+
+    <TextView
+        android:id="@+id/orderMeta"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:textColor="@color/text_secondary"
+        android:textSize="12sp"
+        tools:text="Order #AD1029 \u2022 COD \u20b9420" />
+
+    <com.google.android.material.button.MaterialButton
+        android:id="@+id/btnViewOrderDetail"
+        style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+        android:layout_width="match_parent"
+        android:layout_height="44dp"
+        android:layout_marginTop="12dp"
+        android:text="@string/dashboard_view_details"
+        android:textAllCaps="false"
+        app:cornerRadius="12dp" />
+
+    <!-- Only one of these two is ever visible at a time, toggled from
+         the order's status: rider_assigned shows "Mark Picked Up",
+         out_for_delivery shows "Mark Delivered". -->
+    <com.google.android.material.button.MaterialButton
+        android:id="@+id/btnMarkPickedUp"
+        android:layout_width="match_parent"
+        android:layout_height="48dp"
+        android:layout_marginTop="16dp"
+        android:backgroundTint="@color/anydrop_green"
+        android:text="@string/btn_mark_picked_up"
+        android:textAllCaps="false"
+        android:textColor="@color/black"
+        app:cornerRadius="12dp"
+        android:visibility="gone" />
+
+    <com.google.android.material.button.MaterialButton
+        android:id="@+id/btnMarkDelivered"
+        android:layout_width="match_parent"
+        android:layout_height="48dp"
+        android:layout_marginTop="16dp"
+        android:backgroundTint="@color/anydrop_green"
+        android:text="@string/btn_mark_delivered"
+        android:textAllCaps="false"
+        android:textColor="@color/black"
+        app:cornerRadius="12dp"
+        android:visibility="gone" />
+
+</LinearLayout>

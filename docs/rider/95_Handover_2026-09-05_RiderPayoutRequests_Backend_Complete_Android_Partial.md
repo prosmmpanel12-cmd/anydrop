@@ -69,7 +69,7 @@ adjustments vs. customer-initiated withdrawal).
   Status lifecycle identical shape to `wallet_withdrawals.status`.
 - `platform_ledger.entry_type` widened: `+ 'rider_payout_out'`.
 - `notifications.type` widened: `+ 'payout'` — deliberately a new,
-  actor-neutral value (unlike migration 43's `'wallet'`, which reads as
+  actor-neutral value (unlike migration 43b's `'wallet'`, which reads as
   customer-specific) so it can cover this rider flow now and any future
   restaurant/customer payout notification later without growing a new
   value per actor.

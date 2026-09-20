@@ -16,7 +16,7 @@
  * Expects, from the including page:
  *   $admin       — array from admin_require_login()
  *   $pageTitle   — string, shown in <title> and the topbar
- *   $activeNav   — one of 'dashboard' | 'approvals' | 'orders' | 'analytics' | 'support' | 'review_moderation' | 'customer_feedback' | 'areas' | 'cod_rules' | 'pricing_rules' | 'payment_restrictions' | 'categories' | 'banners' | 'roles' | 'commission_rules' | 'settlements' | 'rider_settlements' | 'rider_earnings' | 'cash_flow' | 'payment_gateways' | 'email_providers' | 'payment_pending' | 'refunds' | 'wallet_withdrawals' | 'reconciliation' | 'offers' | 'broadcast' | 'app_settings_customer' | 'app_settings_restaurant' | 'app_settings_rider' | 'fcm_settings' | 'directions_settings' | 'route_recalc_settings' | 'otp_settings' | 'all_settings' | 'riders' | 'rider_map' | 'rider_payouts' | 'rider_cod_limits'
+ *   $activeNav   — one of 'dashboard' | 'approvals' | 'orders' | 'analytics' | 'support' | 'review_moderation' | 'customer_feedback' | 'areas' | 'cod_rules' | 'pricing_rules' | 'payment_restrictions' | 'categories' | 'banners' | 'roles' | 'commission_rules' | 'settlements' | 'rider_settlements' | 'rider_earnings' | 'cash_flow' | 'payment_gateways' | 'email_providers' | 'payment_pending' | 'refunds' | 'wallet_withdrawals' | 'expenses' | 'reconciliation' | 'offers' | 'broadcast' | 'app_settings_customer' | 'app_settings_restaurant' | 'app_settings_rider' | 'fcm_settings' | 'directions_settings' | 'route_recalc_settings' | 'otp_settings' | 'all_settings' | 'riders' | 'rider_map' | 'rider_payouts' | 'rider_cod_limits' | 'rider_multi_order_radius'
  *   $flash       — string|null, shown once as a toast (not a static banner)
  *   $flashType   — 'success' | 'error'
  */
@@ -131,6 +131,14 @@ $navItems = [
         'icon' => '<rect x="2" y="6" width="20" height="12" rx="2"/><path d="M2 10h20"/><circle cx="17" cy="15" r="1"/>',
     ],
     [
+        // Item #7b (PENDING_FEATURES_PRIORITY_2026-09-12.md) — same
+        // "rider logistics policy, not area configuration" placement
+        // reasoning as Rider COD Limits above.
+        'key' => 'rider_multi_order_radius', 'href' => 'rider-multi-order-radius.php', 'label' => 'Rider Multi-Order Radius',
+        'perm' => 'riders_view', 'group' => 'operations',
+        'icon' => '<circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="9"/>',
+    ],
+    [
         'key' => 'pricing_rules', 'href' => 'pricing-rules.php', 'label' => 'Pricing Rules',
         'perm' => 'areas_view', 'group' => 'areas_rules',
         'icon' => '<path d="M12 1v22"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/>',
@@ -222,6 +230,17 @@ $navItems = [
         'key' => 'cash_flow', 'href' => 'cash-flow.php', 'label' => 'Cash Flow',
         'perm' => 'payouts_view', 'group' => 'finance',
         'icon' => '<path d="M12 2v20M17 6H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H7"/><circle cx="12" cy="12" r="10"/>',
+    ],
+    [
+        // Pending-features item #9 — the platform's own operating
+        // expenses (server/marketing/salaries/etc.), the one side of
+        // the money picture with no page anywhere before this. Placed
+        // right after Cash Flow since both are platform-level "money
+        // going out" views, before Reconciliation which closes out
+        // this finance block.
+        'key' => 'expenses', 'href' => 'expenses.php', 'label' => 'Expenses',
+        'perm' => 'expenses_view', 'group' => 'finance',
+        'icon' => '<rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 3v4M8 3v4M2 11h20"/>',
     ],
     [
         'key' => 'reconciliation', 'href' => 'reconciliation.php', 'label' => 'Reconciliation',

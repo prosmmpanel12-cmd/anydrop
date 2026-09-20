@@ -13,6 +13,7 @@ import com.anydrop.rider.data.TokenManager
 import com.anydrop.rider.network.ApiClient
 import com.anydrop.rider.network.LocationBody
 import com.anydrop.rider.notifications.RiderNotificationHelper
+import com.anydrop.rider.util.NetworkMonitor
 import com.google.android.gms.location.LocationServices
 import com.google.android.gms.location.Priority
 import com.google.android.gms.tasks.CancellationTokenSource
@@ -131,6 +132,24 @@ class RiderOrderPollingService : Service() {
     // redundant load for information the order-poll loop already has.
     @Volatile private var activeOrderIdForLocation: Int? = null
 
+    /** Deep Plan §27 (item #15) — see sendLocationPing()'s own kdoc for
+     *  why this exists and why it's bounded both by size and by age.
+     *  ArrayDeque + `synchronized` rather than a thread-safe collection
+     *  type: this service already has exactly one writer (the location
+     *  loop coroutine) and the queue is tiny (QUEUE_MAX_SIZE), so a
+     *  full concurrent-collection dependency would be more machinery
+     *  than this actually needs — same "smallest correct tool" instinct
+     *  DeliveryCache's own kdoc gives for not reaching for Room. */
+    private val pendingQueue = ArrayDeque<PendingLocation>()
+
+    private data class PendingLocation(
+        val lat: Double,
+        val lng: Double,
+        val orderId: Int?,
+        val speedKmh: Double?,
+        val capturedAtMs: Long
+    )
+
     override fun onCreate() {
         super.onCreate()
         RiderNotificationHelper.ensureChannels(applicationContext)
@@ -185,29 +204,33 @@ class RiderOrderPollingService : Service() {
         return START_STICKY
     }
 
-    /** Same two-step "current delivery wins, else check for an offer"
-     * shape as RiderDashboardActivity.pollDashboardState() — an active
-     * delivery already has its own dedicated screen/notifications from
-     * accept/pickup/deliver, so this only needs to alert on a genuinely
-     * new *offer* the rider hasn't seen yet, tracked by assignment_id
-     * (not order_id — a rejected/expired offer on the same order gets a
-     * new assignment_id on re-dispatch, and that IS a new offer worth
-     * alerting on again). */
+    /** Same shape as HomeFragment.pollDashboardState() — alert on a
+     * genuinely new *offer* the rider hasn't seen yet, tracked by
+     * assignment_id (not order_id — a rejected/expired offer on the
+     * same order gets a new assignment_id on re-dispatch, and that IS a
+     * new offer worth alerting on again).
+     *
+     * PENDING_FEATURES_PRIORITY_2026-09-12.md item #7b addendum
+     * (2026-09-13): this used to return early once any active delivery
+     * existed, on the assumption that orders-available.php's dispatch
+     * query flatly excludes a rider with one — true before item #7b,
+     * false now. A rider under `rider_max_active_orders` with all
+     * active-order restaurants inside the resolved multi-order radius
+     * can still be offered a genuinely new order, so this always checks
+     * for one now (find_eligible_riders() is still the actual
+     * eligibility gate server-side — this poll doesn't need to guess
+     * whether the rider currently qualifies). */
     private suspend fun pollForOffer() {
         try {
             val api = ApiClient.create(applicationContext)
 
-            // An active delivery means no offer will ever be returned by
-            // orders-available anyway (dispatch.php's own eligibility
-            // query excludes a rider with one) — skip the extra call.
             val currentResponse = api.getCurrentOrder()
-            val currentOrder = if (currentResponse.isSuccessful) currentResponse.body()?.data?.order else null
+            val currentOrders = if (currentResponse.isSuccessful) currentResponse.body()?.data?.orders.orEmpty() else emptyList()
             // Shared with the location loop — see this field's own kdoc
-            // above for why that loop doesn't make its own separate call.
-            activeOrderIdForLocation = currentOrder?.id
-            if (currentOrder != null) {
-                return
-            }
+            // above for why that loop doesn't make its own separate
+            // call. Any active order keeps the tighter ping cadence;
+            // which one specifically doesn't matter for that purpose.
+            activeOrderIdForLocation = currentOrders.firstOrNull()?.id
 
             val offerResponse = api.getAvailableOffer()
             val offer = if (offerResponse.isSuccessful) offerResponse.body()?.data?.offer else null
@@ -247,7 +270,37 @@ class RiderOrderPollingService : Service() {
      *  Play Services `Task` is bridged into a suspend call via
      *  `suspendCancellableCoroutine` (this module has no
      *  kotlinx-coroutines-play-services dependency for `.await()`,
-     *  and adding one for this alone isn't worth it). */
+     *  and adding one for this alone isn't worth it).
+     *
+     *  2026-09-15 (Deep Plan §27, item #15) — "Queue safe location pings
+     *  for short periods only." Checked location.php before adding
+     *  this: the backend has no client-suppliable timestamp field
+     *  (LocationBody has none, and the endpoint's own kdoc says it
+     *  writes riders.last_lat/last_lng/last_location_at using the
+     *  server's own NOW(), not anything the client sends) — so a queued
+     *  ping replayed later would land with the replay time, not the
+     *  time it actually happened. That matters here specifically
+     *  because item #4's impossible_speed/large_jump fraud checks
+     *  (lib/dispatch.php, migration 89) compare each new ping against
+     *  the rider's previous stored position — replaying a burst of
+     *  stale queued pings back-to-back the moment connectivity returns
+     *  would feed that check a sequence of positions with near-zero
+     *  elapsed time between them, which reads exactly like the
+     *  "impossible speed" pattern it exists to catch, for a rider who
+     *  did nothing wrong. So this queue is deliberately short-lived and
+     *  small (QUEUE_MAX_AGE_MS / QUEUE_MAX_SIZE below) — long enough to
+     *  smooth over a genuinely brief signal drop (a tunnel, an
+     *  elevator), never long enough to accumulate a burst that could
+     *  misread as impossible movement on replay. Anything older than
+     *  the cutoff is dropped, not sent — an honestly-stale position is
+     *  worse than no position, same principle rider_multi_order's own
+     *  design already leans on. Every surviving (non-stale) queued
+     *  point is sent, oldest first, when connectivity returns — not
+     *  just the latest one — since a rider's position mid-tunnel exit
+     *  is still real telemetry, not noise, as long as it's within the
+     *  age cutoff; this queue only ever holds QUEUE_MAX_SIZE points
+     *  regardless, so "send all of them" is never actually a large
+     *  batch. */
     @SuppressLint("MissingPermission")
     private suspend fun sendLocationPing() {
         if (ContextCompat.checkSelfPermission(applicationContext, Manifest.permission.ACCESS_FINE_LOCATION) !=
@@ -256,15 +309,78 @@ class RiderOrderPollingService : Service() {
             return // rider went online before this was granted somehow — next tick tries again
         }
 
-        try {
-            val location = getCurrentLocationOrNull() ?: return
-            val speedKmh = if (location.hasSpeed()) (location.speed * 3.6).toDouble() else null
+        val location = try {
+            getCurrentLocationOrNull()
+        } catch (e: Exception) {
+            null
+        } ?: return
+
+        val speedKmh = if (location.hasSpeed()) (location.speed * 3.6).toDouble() else null
+        val pending = PendingLocation(
+            lat = location.latitude,
+            lng = location.longitude,
+            orderId = activeOrderIdForLocation,
+            speedKmh = speedKmh,
+            capturedAtMs = System.currentTimeMillis()
+        )
+
+        if (!NetworkMonitor.isOnline(applicationContext)) {
+            enqueue(pending)
+            return
+        }
+
+        // Online: flush anything queued from a recent drop first (oldest
+        // surviving entry first, so a still-fresh queued point isn't
+        // skipped in favor of sending only the very latest fix), then
+        // send this tick's own fresh reading.
+        flushQueueIfOnline()
+        sendPing(pending)
+    }
+
+    private fun enqueue(pending: PendingLocation) {
+        synchronized(pendingQueue) {
+            pendingQueue.addLast(pending)
+            while (pendingQueue.size > QUEUE_MAX_SIZE) {
+                pendingQueue.removeFirst()
+            }
+        }
+    }
+
+    /** Drops anything past QUEUE_MAX_AGE_MS (an honestly-stale position
+     *  is worse than none — see sendLocationPing()'s own kdoc), then
+     *  sends whatever survives, oldest first. Best-effort per entry —
+     *  one failed send doesn't block the rest of the drain, but does
+     *  stop the loop early (network likely dropped again mid-flush). */
+    private suspend fun flushQueueIfOnline() {
+        val toSend = synchronized(pendingQueue) {
+            val cutoff = System.currentTimeMillis() - QUEUE_MAX_AGE_MS
+            val fresh = pendingQueue.filter { it.capturedAtMs >= cutoff }
+            pendingQueue.clear()
+            fresh
+        }
+        for (pending in toSend) {
+            val stillOnline = sendPing(pending)
+            if (!stillOnline) break
+        }
+    }
+
+    /** @return true if the request itself completed (regardless of
+     *  server-side outcome) — false only on a network/transport
+     *  exception, used by flushQueueIfOnline() to stop draining early
+     *  if connectivity drops again mid-flush. */
+    private suspend fun sendPing(pending: PendingLocation): Boolean {
+        return try {
             val api = ApiClient.create(applicationContext)
             api.updateLocation(
-                LocationBody(location.latitude, location.longitude, activeOrderIdForLocation, speedKmh)
+                LocationBody(pending.lat, pending.lng, pending.orderId, pending.speedKmh)
             )
+            true
         } catch (e: Exception) {
-            // Transient network/location error — next poll cycle tries again.
+            // Transient network/location error — re-queue this one
+            // point (still subject to the same age cutoff next time)
+            // rather than silently losing it, then stop draining.
+            enqueue(pending)
+            false
         }
     }
 
@@ -292,6 +408,18 @@ class RiderOrderPollingService : Service() {
         private const val LOCATION_POLL_INTERVAL_ACTIVE_MS = 7_000L
         private const val PREFS_NAME = "anydrop_rider_order_polling"
         private const val KEY_LAST_ALERTED_ASSIGNMENT_ID = "last_alerted_assignment_id"
+
+        // Deep Plan §27 (item #15) — "short periods only" bounds for the
+        // offline location queue. 90s covers a genuinely brief drop
+        // (tunnel, elevator, a few seconds to a minute or two of no
+        // signal) without accumulating a burst old enough to misread as
+        // impossible-speed/large-jump movement once flushed — see
+        // sendLocationPing()'s own kdoc. QUEUE_MAX_SIZE is a hard
+        // ceiling independent of age, in case the device's clock or the
+        // active-order-tied cadence (7s) would otherwise let more than
+        // a few points accumulate before the age cutoff catches them.
+        private const val QUEUE_MAX_AGE_MS = 90_000L
+        private const val QUEUE_MAX_SIZE = 8
 
         /** Idempotent — safe to call whenever the rider is known to be
          * online, whether or not the service is already running. */

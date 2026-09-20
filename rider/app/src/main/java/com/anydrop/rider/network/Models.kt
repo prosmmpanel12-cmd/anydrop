@@ -190,7 +190,12 @@ data class Offer(
     @SerializedName("estimated_earning") val estimatedEarning: Double? = null
 )
 
-data class CurrentOrderResult(val order: CurrentOrder?)
+// PENDING_FEATURES_PRIORITY_2026-09-12.md item #7 (2026-09-13) — was
+// `data class CurrentOrderResult(val order: CurrentOrder?)`, a single
+// nullable order. Now that a rider can hold up to
+// `rider_max_active_orders` concurrent orders (item #7b), orders-
+// current.php returns a list instead — see that file's own kdoc.
+data class CurrentOrdersResult(val orders: List<CurrentOrder> = emptyList())
 
 data class CurrentOrder(
     val id: Int,
@@ -212,6 +217,29 @@ data class CurrentOrder(
 data class AcceptOrderResult(@SerializedName("order_id") val orderId: Int, val status: String)
 
 data class RejectOrderBody(val reason: String? = null)
+
+// PENDING_FEATURES_PRIORITY_2026-09-12.md item #7a (2026-09-13) —
+// "browse and pick" list, backed by the new orders-available-list.php.
+// Deliberately a separate model from Offer above, not a reuse of it:
+// an Offer is tied to a specific assignment_id/expires_in_seconds (the
+// system picked this rider for it, with a countdown to respond), while
+// an AvailableOrderItem is just a ready order this rider is currently
+// eligible for — no assignment row exists yet, no countdown, and
+// accepting it goes through orders-accept.php's new browse-path branch
+// (see that file's own kdoc) rather than the sequential-offer path.
+data class OrdersAvailableListResult(val orders: List<AvailableOrderItem> = emptyList())
+
+data class AvailableOrderItem(
+    @SerializedName("order_id") val orderId: Int,
+    @SerializedName("order_code") val orderCode: String,
+    @SerializedName("restaurant_name") val restaurantName: String,
+    @SerializedName("restaurant_address") val restaurantAddress: String?,
+    @SerializedName("distance_km") val distanceKm: Double?,
+    @SerializedName("payment_method") val paymentMethod: String,
+    @SerializedName("grand_total") val grandTotal: Double,
+    @SerializedName("item_count") val itemCount: Int,
+    @SerializedName("estimated_earning") val estimatedEarning: Double? = null
+)
 
 // Rider Order Detail (deep-plan §9). Deliberately a separate model from
 // CurrentOrder above, not an extension of it — CurrentOrder backs the
@@ -507,3 +535,95 @@ data class DepositSubmitUtrBody(val utr: String)
 
 // status: utr_submitted | utr_window_not_open | invalid_utr | utr_already_used
 data class DepositSubmitUtrResult(val status: String)
+
+// ---- Support Ticket System, Rider entry point (PENDING_FEATURES_
+// PRIORITY_2026-09-12.md item #5). Same shape as the Customer/
+// Restaurant apps' equivalent models — all three hit identically-shaped
+// backend endpoints (customer/restaurant/rider support-tickets.php and
+// support-ticket-detail.php). ----
+
+data class SupportTicket(
+    val id: Int,
+    @SerializedName("ticket_code") val ticketCode: String,
+    @SerializedName("order_id") val orderId: Int?,
+    val category: String,
+    val subject: String?,
+    val status: String,
+    val priority: String,
+    @SerializedName("resolved_at") val resolvedAt: String?,
+    @SerializedName("created_at") val createdAt: String,
+    @SerializedName("updated_at") val updatedAt: String
+)
+
+data class SupportTicketListResult(
+    val tickets: List<SupportTicket> = emptyList()
+)
+
+data class RaiseTicketBody(
+    val category: String,
+    val description: String,
+    @SerializedName("order_id") val orderId: Int? = null,
+    val subject: String? = null,
+    @SerializedName("attachment_url") val attachmentUrl: String? = null
+)
+
+data class RaiseTicketResult(
+    @SerializedName("ticket_id") val ticketId: Int,
+    @SerializedName("ticket_code") val ticketCode: String
+)
+
+data class SupportTicketMessage(
+    val id: Int,
+    @SerializedName("ticket_id") val ticketId: Int,
+    @SerializedName("sender_type") val senderType: String,
+    @SerializedName("sender_id") val senderId: Int?,
+    val message: String,
+    @SerializedName("attachment_url") val attachmentUrl: String?,
+    @SerializedName("created_at") val createdAt: String
+)
+
+data class SupportTicketDetail(
+    val id: Int,
+    @SerializedName("ticket_code") val ticketCode: String,
+    @SerializedName("raiser_type") val raiserType: String,
+    @SerializedName("raiser_id") val raiserId: Int,
+    @SerializedName("order_id") val orderId: Int?,
+    val category: String,
+    val subject: String?,
+    val status: String,
+    val priority: String,
+    @SerializedName("resolution_note") val resolutionNote: String?,
+    @SerializedName("resolved_at") val resolvedAt: String?,
+    @SerializedName("created_at") val createdAt: String,
+    @SerializedName("updated_at") val updatedAt: String,
+    val messages: List<SupportTicketMessage> = emptyList()
+)
+
+data class SupportTicketDetailResult(
+    val ticket: SupportTicketDetail
+)
+
+data class ReplyTicketBody(
+    @SerializedName("ticket_id") val ticketId: Int,
+    val message: String,
+    @SerializedName("attachment_url") val attachmentUrl: String? = null
+)
+
+data class ReplyTicketResult(val ok: Boolean)
+
+// ---- In-app Broadcast Popup (PENDING_FEATURES_PRIORITY_2026-09-12.md
+// item #6). Backed by rider/broadcast-latest.php — see the Customer
+// app's Models.kt / broadcast-latest.php's kdoc for the full rationale
+// (identical shape across all three roles' endpoints). ----
+
+data class BroadcastPopup(
+    val id: Int,
+    val title: String,
+    val body: String?,
+    @SerializedName("image_url") val imageUrl: String?,
+    @SerializedName("link_url") val linkUrl: String?,
+    @SerializedName("created_at") val createdAt: String
+)
+
+data class BroadcastLatestResult(val broadcast: BroadcastPopup?)
+

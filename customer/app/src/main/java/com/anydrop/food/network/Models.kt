@@ -185,7 +185,11 @@ data class SearchItem(
     // Offers Engine badge (app owner ask, 2026-08-25) — same field
     // search.php now returns, mirrors MenuItem.offerTag's own defaulted-
     // null convention so an older cached response keeps deserializing.
-    @SerializedName("offer_tag") val offerTag: String? = null
+    @SerializedName("offer_tag") val offerTag: String? = null,
+    // migration 94, item #17 — same field/default convention as
+    // MenuItem's own kdoc.
+    @SerializedName("unit_type") val unitType: String = "piece",
+    @SerializedName("unit_quantity") val unitQuantity: String? = null
 )
 
 /**
@@ -210,7 +214,9 @@ fun SearchItem.toMenuItem(): MenuItem = MenuItem(
     isBestseller = isBestseller,
     prepTimeMinutes = 0,
     isSaved = isSaved,
-    offerTag = offerTag
+    offerTag = offerTag,
+    unitType = unitType,
+    unitQuantity = unitQuantity
 )
 
 data class SearchResponse(
@@ -269,6 +275,14 @@ data class MenuItem(
     // otherwise. Defaulted null so an older cached response missing
     // this field renders with no tag rather than crashing.
     @SerializedName("offer_tag") val offerTag: String? = null,
+    // migration 94, item #17 — display-only unit label ("500g", "1
+    // plate"), never affects price/cart math. unitType defaulted
+    // "piece" (the schema default every item — including ones from
+    // before this migration — actually has) rather than null, so an
+    // older cached response missing this field still renders as if the
+    // item were plain per-piece, same as it always displayed before.
+    @SerializedName("unit_type") val unitType: String = "piece",
+    @SerializedName("unit_quantity") val unitQuantity: String? = null,
     val variants: List<MenuVariant> = emptyList(),
     val addons: List<MenuAddon> = emptyList()
 )
@@ -617,14 +631,8 @@ data class ChangeOrderAddressBody(
     @SerializedName("delivery_address_id") val deliveryAddressId: Int
 )
 
-// Delivery OTP Resend (2026-09-11) — response shape of
-// customer/delivery-otp-resend.php, matching the restaurant app's own
-// ResendOtpResult for pickup-otp-resend.php exactly (see that file's
-// kdoc for why email_sent isn't treated as a whole-request failure).
-data class ResendOtpResult(
-    val message: String,
-    @SerializedName("email_sent") val emailSent: Boolean
-)
+// (ResendOtpResult removed 2026-09-12 — was only used by the now-
+// removed customer/delivery-otp-resend.php call.)
 
 // ---- Native UPI Payment Gateway (doc 23, 2026-08-23) ----
 // Mirrors backend/lib/payment/UpipeProvider.php's client_payload shape
@@ -835,7 +843,10 @@ data class PopularItem(
     @SerializedName("is_saved") val isSaved: Boolean = false,
     // Offers Engine badge (app owner ask, 2026-08-25) — same field
     // popular-items.php now returns, same defaulted-null convention.
-    @SerializedName("offer_tag") val offerTag: String? = null
+    @SerializedName("offer_tag") val offerTag: String? = null,
+    // migration 94, item #17 — same convention as SearchItem/MenuItem.
+    @SerializedName("unit_type") val unitType: String = "piece",
+    @SerializedName("unit_quantity") val unitQuantity: String? = null
 )
 
 /** Same rationale as SearchItem.toMenuItem() above — PopularItem has an
@@ -852,10 +863,55 @@ fun PopularItem.toMenuItem(): MenuItem = MenuItem(
     isBestseller = isBestseller,
     prepTimeMinutes = 0,
     isSaved = isSaved,
-    offerTag = offerTag
+    offerTag = offerTag,
+    unitType = unitType,
+    unitQuantity = unitQuantity
 )
 
 data class PopularItemsResult(val items: List<PopularItem>)
+
+// ---- Item #18 (cart upsell, 2026-09-16): restaurant-scoped suggestions ----
+
+data class SuggestedItemsResult(val items: List<SuggestedItem> = emptyList())
+
+/** restaurants/suggested-items.php's row shape. Deliberately terser than
+ * MenuItem (no addons/variants — this is a quick-add row for the cart
+ * sheet, not the full item-detail sheet; tapping "+" on one of these
+ * goes straight to CartManager.add(), same one-tap flow as a plain ADD
+ * button anywhere else in the app, never opens
+ * ItemDetailBottomSheetFragment), same "terser than MenuItem, defaults
+ * fill the rest" shape OfferBrowseItem already establishes. */
+data class SuggestedItem(
+    val id: Int,
+    val name: String,
+    val description: String?,
+    val price: Double,
+    @SerializedName("discount_percent") val discountPercent: Double,
+    @SerializedName("is_veg") val isVeg: Boolean,
+    @SerializedName("image_url") val imageUrl: String?,
+    @SerializedName("is_recommended") val isRecommended: Boolean,
+    @SerializedName("is_bestseller") val isBestseller: Boolean,
+    @SerializedName("prep_time_minutes") val prepTimeMinutes: Int,
+    @SerializedName("unit_type") val unitType: String = "piece",
+    @SerializedName("unit_quantity") val unitQuantity: String? = null,
+    @SerializedName("is_saved") val isSaved: Boolean = false
+)
+
+fun SuggestedItem.toMenuItem(): MenuItem = MenuItem(
+    id = id,
+    name = name,
+    description = description,
+    price = price,
+    discountPercent = discountPercent,
+    isVeg = isVeg,
+    imageUrl = imageUrl,
+    isRecommended = isRecommended,
+    isBestseller = isBestseller,
+    prepTimeMinutes = prepTimeMinutes,
+    isSaved = isSaved,
+    unitType = unitType,
+    unitQuantity = unitQuantity
+)
 
 // ---- "Offers" category chip browse screen (docs/33/34) ----
 
@@ -881,7 +937,10 @@ data class OfferBrowseItem(
     @SerializedName("image_url") val imageUrl: String?,
     val price: Double,
     @SerializedName("is_veg") val isVeg: Boolean,
-    @SerializedName("offer_tag") val offerTag: String?
+    @SerializedName("offer_tag") val offerTag: String?,
+    // migration 94, item #17 — same convention as MenuItem/SearchItem/PopularItem.
+    @SerializedName("unit_type") val unitType: String = "piece",
+    @SerializedName("unit_quantity") val unitQuantity: String? = null
 )
 
 /** Same rationale as PopularItem/SearchItem's own toMenuItem() — this
@@ -902,7 +961,9 @@ fun OfferBrowseItem.toMenuItem(): MenuItem = MenuItem(
     isRecommended = false,
     isBestseller = false,
     prepTimeMinutes = 0,
-    offerTag = offerTag
+    offerTag = offerTag,
+    unitType = unitType,
+    unitQuantity = unitQuantity
 )
 
 data class OffersBrowseResult(val restaurants: List<OfferBrowseRestaurant> = emptyList())
@@ -931,7 +992,10 @@ data class FavoriteItem(
     val price: Double,
     @SerializedName("is_veg") val isVeg: Boolean,
     @SerializedName("restaurant_id") val restaurantId: Int,
-    @SerializedName("restaurant_name") val restaurantName: String?
+    @SerializedName("restaurant_name") val restaurantName: String?,
+    // migration 94, item #17 — same convention as MenuItem/SearchItem/etc.
+    @SerializedName("unit_type") val unitType: String = "piece",
+    @SerializedName("unit_quantity") val unitQuantity: String? = null
 )
 
 data class FavoritesResult(
@@ -1114,3 +1178,103 @@ data class RequestWithdrawalResult(
 
 data class FcmTokenBody(@SerializedName("fcm_token") val fcmToken: String)
 data class FcmTokenResult(val ok: Boolean)
+
+// ---- Support Ticket System, Customer entry point (PENDING_FEATURES_
+// PRIORITY_2026-09-12.md item #5). Thin models over
+// backend/api/v1/customer/support-tickets.php and
+// support-ticket-detail.php — same "id, ticket_code, category, subject,
+// status, priority, ..." summary shape both raise/list-endpoint pairs
+// (customer/restaurant/rider) return identically. ----
+
+data class SupportTicket(
+    val id: Int,
+    @SerializedName("ticket_code") val ticketCode: String,
+    @SerializedName("order_id") val orderId: Int?,
+    val category: String,
+    val subject: String?,
+    val status: String, // "open" | "in_progress" | "resolved" | "closed"
+    val priority: String, // "normal" | "urgent"
+    @SerializedName("resolved_at") val resolvedAt: String?,
+    @SerializedName("created_at") val createdAt: String,
+    @SerializedName("updated_at") val updatedAt: String
+)
+
+data class SupportTicketListResult(
+    val tickets: List<SupportTicket> = emptyList()
+)
+
+data class RaiseTicketBody(
+    val category: String,
+    val description: String,
+    @SerializedName("order_id") val orderId: Int? = null,
+    val subject: String? = null,
+    @SerializedName("attachment_url") val attachmentUrl: String? = null
+)
+
+data class RaiseTicketResult(
+    @SerializedName("ticket_id") val ticketId: Int,
+    @SerializedName("ticket_code") val ticketCode: String
+)
+
+data class SupportTicketMessage(
+    val id: Int,
+    @SerializedName("ticket_id") val ticketId: Int,
+    @SerializedName("sender_type") val senderType: String, // "customer" | "restaurant" | "rider" | "admin" | "system"
+    @SerializedName("sender_id") val senderId: Int?,
+    val message: String,
+    @SerializedName("attachment_url") val attachmentUrl: String?,
+    @SerializedName("created_at") val createdAt: String
+)
+
+/**
+ * GET support-ticket-detail.php's response shape — the ticket row
+ * (support-ticket-detail.php strips `assigned_admin_id`/`raiser_name`
+ * before sending, see that endpoint's own kdoc for why) plus its full
+ * message thread.
+ */
+data class SupportTicketDetail(
+    val id: Int,
+    @SerializedName("ticket_code") val ticketCode: String,
+    @SerializedName("raiser_type") val raiserType: String,
+    @SerializedName("raiser_id") val raiserId: Int,
+    @SerializedName("order_id") val orderId: Int?,
+    val category: String,
+    val subject: String?,
+    val status: String,
+    val priority: String,
+    @SerializedName("resolution_note") val resolutionNote: String?,
+    @SerializedName("resolved_at") val resolvedAt: String?,
+    @SerializedName("created_at") val createdAt: String,
+    @SerializedName("updated_at") val updatedAt: String,
+    val messages: List<SupportTicketMessage> = emptyList()
+)
+
+data class SupportTicketDetailResult(
+    val ticket: SupportTicketDetail
+)
+
+data class ReplyTicketBody(
+    @SerializedName("ticket_id") val ticketId: Int,
+    val message: String,
+    @SerializedName("attachment_url") val attachmentUrl: String? = null
+)
+
+data class ReplyTicketResult(val ok: Boolean)
+
+// ---- In-app Broadcast Popup (PENDING_FEATURES_PRIORITY_2026-09-12.md
+// item #6). Backed by the new customer/broadcast-latest.php — see that
+// endpoint's kdoc for why this reuses the notifications table instead
+// of a new broadcast-targeting query. ----
+
+data class BroadcastPopup(
+    val id: Int,
+    val title: String,
+    val body: String?,
+    @SerializedName("image_url") val imageUrl: String?,
+    @SerializedName("link_url") val linkUrl: String?,
+    @SerializedName("created_at") val createdAt: String
+)
+
+data class BroadcastLatestResult(val broadcast: BroadcastPopup?)
+
+

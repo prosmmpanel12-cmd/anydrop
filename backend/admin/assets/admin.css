@@ -342,6 +342,13 @@ html.rail-pref .app-shell:not(.expanded) .sidebar {
 .stat .sub { font-size: 12px; color: var(--text-faint); margin-top: 6px; }
 .stat.warn .value { color: var(--danger); }
 
+/* Item #14 (drill-down reports) — a stat card that's also a link to the
+   transactions behind its number. Same .stat hover lift, just with a
+   pointer cursor and no link-blue/underline, so it still reads as a
+   KPI tile first and a link second. */
+.stat-link { cursor: pointer; text-decoration: none; color: inherit; }
+.stat-link:hover .label { color: var(--accent); }
+
 .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 14px; }
 
 .empty {

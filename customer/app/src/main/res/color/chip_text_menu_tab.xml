@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Item #20 — text color for the menu screen's category tab chips.
+     Checked = brand primary + (via the chip's own textStyle) emphasis;
+     unchecked = normal primary text. See chip_bg_menu_tab.xml. -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:color="@color/anydrop_primary" android:state_checked="true" />
+    <item android:color="@color/text_primary" />
+</selector>

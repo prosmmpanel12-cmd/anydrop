@@ -91,6 +91,43 @@
         android:visibility="gone"
         tools:visibility="gone" />
 
+    <!-- Deep Plan §27 (item #15, 2026-09-15) — shown only when this
+         screen is rendering DeliveryCache's last-known data instead of
+         a fresh server response (offline, or the request otherwise
+         failed) — see RiderOrderDetailActivity.render()'s cache-served
+         branch. Never shown alongside a genuinely fresh load, so the
+         rider always knows whether what they're looking at is live or
+         possibly stale. -->
+    <LinearLayout
+        android:id="@+id/orderDetailCachedBanner"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
+        android:background="@drawable/bg_banner_warning"
+        android:paddingHorizontal="16dp"
+        android:paddingVertical="8dp"
+        android:visibility="gone"
+        tools:visibility="visible">
+
+        <ImageView
+            android:layout_width="14dp"
+            android:layout_height="14dp"
+            android:src="@drawable/ic_warning"
+            app:tint="@color/warning_fg"
+            android:contentDescription="@null" />
+
+        <TextView
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:layout_marginStart="8dp"
+            android:text="@string/order_detail_showing_cached"
+            android:textColor="@color/warning_fg"
+            android:textSize="11sp"
+            android:textStyle="bold" />
+    </LinearLayout>
+
     <androidx.core.widget.NestedScrollView
         android:id="@+id/orderDetailScroll"
         android:layout_width="match_parent"

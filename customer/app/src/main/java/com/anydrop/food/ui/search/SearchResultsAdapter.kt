@@ -19,6 +19,7 @@ import com.anydrop.food.network.ApiClient
 import com.anydrop.food.network.Restaurant
 import com.anydrop.food.network.SearchItem
 import com.anydrop.food.network.toMenuItem
+import com.anydrop.food.util.UnitLabelFormatter
 import com.google.android.material.chip.Chip
 
 /**
@@ -237,7 +238,7 @@ class SearchResultsAdapter(
         RecyclerView.ViewHolder(binding.root) {
         fun bind(item: SearchItem) {
             binding.dishName.text = item.name
-            binding.dishPrice.text = "₹${item.price.toInt()}"
+            binding.dishPrice.text = UnitLabelFormatter.formatPriceWithUnit(item.price, item.unitType, item.unitQuantity)
             binding.dishVegDot.setBackgroundResource(
                 if (item.isVeg) R.drawable.dot_veg_fill else R.drawable.dot_nonveg_fill
             )

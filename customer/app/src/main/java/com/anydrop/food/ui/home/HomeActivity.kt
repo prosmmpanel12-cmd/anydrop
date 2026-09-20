@@ -23,6 +23,7 @@ import com.anydrop.food.data.ActiveAddressManager
 import com.anydrop.food.data.AppConfigCache
 import com.anydrop.food.data.CartManager
 import com.anydrop.food.data.CartSyncManager
+import com.anydrop.food.data.SearchHistoryManager
 import com.anydrop.food.data.VegModeManager
 import com.anydrop.food.databinding.ActivityHomeBinding
 import com.anydrop.food.network.ApiClient
@@ -45,6 +46,7 @@ import com.anydrop.food.ui.search.SearchFilters
 import com.anydrop.food.ui.search.SearchFiltersBottomSheet
 import com.anydrop.food.ui.search.SearchResultsAdapter
 import com.anydrop.food.network.toMenuItem
+import com.google.android.material.chip.Chip
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
@@ -76,6 +78,15 @@ class HomeActivity : AppCompatActivity(), AddressEditorBottomSheet.LocationReque
     private lateinit var categoryAdapter: FoodCategoryAdapter
     private lateinit var promoBannerAdapter: PromoBannerAdapter
     private lateinit var popularItemsAdapter: PopularItemsAdapter
+
+    // item #19 — Discover pre-search state's "Trending near you" row.
+    // Separate PopularItemsAdapter instance from popularItemsAdapter above
+    // (not shared) since both can be visible/bound independently — Home's
+    // own Popular row stays exactly as it was, this is a second row living
+    // inside discoverPanel with its own RecyclerView/adapter instance.
+    private lateinit var discoverTrendingAdapter: PopularItemsAdapter
+    private var discoverCategoriesCache: List<FoodCategory> = emptyList()
+    private var discoverTrendingLoaded = false
 
     // Promo carousel auto-advance (§2.2, ~4s per slide). Cancelled in
     // onDestroy — this Handler is not lifecycle-aware on its own.
@@ -219,6 +230,16 @@ class HomeActivity : AppCompatActivity(), AddressEditorBottomSheet.LocationReque
         // for its network-backed sections (categories/restaurants/etc.).
         CartSyncManager.restoreFromServer(this) { updateCartBadge() }
 
+        // PENDING_FEATURES_PRIORITY_2026-09-12.md item #6 — in-app
+        // broadcast popup. Same "once per app start" placement as the
+        // cart-restore call above, for the same reason (onCreate only
+        // runs once per fresh process). Fire-and-forget: a failed fetch
+        // here is a missed promo, not a broken screen, so this
+        // deliberately has no error UI/retry — matches this app's
+        // general stance elsewhere that a promo/marketing surface
+        // failing silently is preferable to interrupting the user.
+        checkForBroadcastPopup()
+
         restaurantAdapter = RestaurantAdapter(
             lifecycleScope = lifecycleScope,
             onClick = { restaurant -> openRestaurant(restaurant) },
@@ -263,6 +284,25 @@ class HomeActivity : AppCompatActivity(), AddressEditorBottomSheet.LocationReque
         binding.popularItemsList.layoutManager =
             LinearLayoutManager(this, LinearLayoutManager.HORIZONTAL, false)
         binding.popularItemsList.adapter = popularItemsAdapter
+
+        // item #19 — Discover panel's own "Trending near you" row, same
+        // dish-tap/cart-add wiring as the Home Popular row above, just
+        // reading/writing this adapter's own saved/cart state instead.
+        discoverTrendingAdapter = PopularItemsAdapter(
+            lifecycleScope = lifecycleScope,
+            onDishClick = { item ->
+                openItemDetailSheet(
+                    item.restaurantId, item.restaurantName, item.toMenuItem(),
+                    currentSaved = discoverTrendingAdapter.currentSavedState(item.id),
+                    onSaveStateChanged = { newState -> discoverTrendingAdapter.setSavedState(item.id, newState) },
+                    onCartLineChanged = { discoverTrendingAdapter.refreshCartUi(item.id) }
+                )
+            },
+            onCartChanged = { updateCartBadge() }
+        )
+        binding.discoverTrendingList.layoutManager =
+            LinearLayoutManager(this, LinearLayoutManager.HORIZONTAL, false)
+        binding.discoverTrendingList.adapter = discoverTrendingAdapter
 
         setupExploreTiles()
         setupCollapsingHeader()
@@ -319,6 +359,7 @@ class HomeActivity : AppCompatActivity(), AddressEditorBottomSheet.LocationReque
         binding.btnGpsOffChangeAddress.setOnClickListener { openLocationPicker() }
 
         setupSearch()
+        setupDiscoverPanel()
         setupVoiceSearch()
         setupSearchFilters()
         setupVegToggle()
@@ -612,6 +653,32 @@ class HomeActivity : AppCompatActivity(), AddressEditorBottomSheet.LocationReque
         }
         sheet.onSaveStateChanged = onSaveStateChanged
         sheet.show(supportFragmentManager, "item_detail")
+    }
+
+    /**
+     * PENDING_FEATURES_PRIORITY_2026-09-12.md item #6 — fetches this
+     * customer's newest broadcast and shows it if it's newer than
+     * whatever TokenManager last recorded as seen. The "seen" id is
+     * persisted the moment the dialog is shown (not on dismiss) so a
+     * process death mid-popup can't cause it to reshow — same
+     * "write-then-show" reasoning this app already applies to other
+     * once-only local flags (e.g. TokenManager.setProfileComplete()'s
+     * own call site).
+     */
+    private fun checkForBroadcastPopup() {
+        lifecycleScope.launch {
+            try {
+                val broadcast = api.getLatestBroadcast().body()?.data?.broadcast ?: return@launch
+                val tokenManager = com.anydrop.food.data.TokenManager(this@HomeActivity)
+                if (broadcast.id > tokenManager.getLastSeenBroadcastId()) {
+                    tokenManager.setLastSeenBroadcastId(broadcast.id)
+                    com.anydrop.food.ui.common.BroadcastPopupDialog.newInstance(broadcast)
+                        .show(supportFragmentManager, "broadcast_popup")
+                }
+            } catch (e: Exception) {
+                // Silent — see this call site's own comment in onCreate().
+            }
+        }
     }
 
     private fun updateCartBadge() {
@@ -1083,6 +1150,16 @@ class HomeActivity : AppCompatActivity(), AddressEditorBottomSheet.LocationReque
                     FoodCategory(id = -1, name = getString(R.string.explore_offers), slug = "__offers__", iconUrl = null)
                 ) + list
                 categoryAdapter.submit(withOffers)
+                // item #19 — cached for the Discover panel's cuisine-chip
+                // section (renderDiscoverCuisineChips) so opening Discover
+                // never needs its own network round trip; the "__offers__"
+                // sentinel is filtered out there, not here, so the pinned
+                // category row above is completely unaffected by this cache
+                // existing.
+                discoverCategoriesCache = list
+                if (binding.discoverPanel.visibility == android.view.View.VISIBLE) {
+                    renderDiscoverCuisineChips()
+                }
             } catch (e: Exception) {
                 // Non-fatal — the row just stays empty if categories fail to load.
             }
@@ -1183,6 +1260,10 @@ class HomeActivity : AppCompatActivity(), AddressEditorBottomSheet.LocationReque
         // otherwise reach runSearchOrReload's own GONE branch — so hide the
         // filters pill here once, rather than at each of those call sites.
         binding.btnSearchFilters.visibility = android.view.View.GONE
+        // item #19 — same reasoning: isProgrammaticSearchClear also
+        // suppresses the TextWatcher branch that would otherwise reopen
+        // Discover on this now-empty text, so hide it explicitly here too.
+        hideDiscoverPanel()
     }
 
     private fun setupSearch() {
@@ -1197,6 +1278,17 @@ class HomeActivity : AppCompatActivity(), AddressEditorBottomSheet.LocationReque
                     activeCategorySlug = null
                     categoryAdapter.setSelected(null)
                 }
+                // item #19 — Discover only makes sense pre-search (empty
+                // query). The moment real text is typed, hide it and let
+                // runSearchOrReload's own reactive-results path take over,
+                // same as it always has; an empty box with focus regained
+                // (e.g. backspacing everything out) brings Discover straight
+                // back rather than falling through to the plain Home feed.
+                if (text.isEmpty() && binding.searchInput.hasFocus()) {
+                    showDiscoverPanel()
+                } else {
+                    hideDiscoverPanel()
+                }
                 searchRunnable?.let { searchHandler.removeCallbacks(it) }
                 val runnable = Runnable { runSearchOrReload(text) }
                 searchRunnable = runnable
@@ -1204,6 +1296,135 @@ class HomeActivity : AppCompatActivity(), AddressEditorBottomSheet.LocationReque
                 searchHandler.postDelayed(runnable, 400)
             }
         })
+        binding.searchInput.setOnFocusChangeListener { _, hasFocus ->
+            if (hasFocus && binding.searchInput.text?.toString()?.trim().isNullOrEmpty()) {
+                showDiscoverPanel()
+            } else if (!hasFocus && binding.searchInput.text?.toString()?.trim().isNullOrEmpty()) {
+                // Losing focus with nothing typed (back button, tapping
+                // elsewhere) — nothing was searched, so just dismiss back to
+                // whatever Home was already showing underneath. A query that
+                // WAS typed keeps Discover hidden regardless of focus, per
+                // the TextWatcher branch above — this branch only covers the
+                // "opened it, then backed out without typing" case.
+                hideDiscoverPanel()
+            }
+        }
+    }
+
+    // ---- Discover pre-search state (item #19) ----
+
+    /**
+     * Shows the Discover overlay and (re)populates all three of its
+     * sections. Cheap to call repeatedly — history/cuisine chips are pure
+     * local-state renders, and trending dishes are fetched at most once per
+     * Activity instance ([discoverTrendingLoaded]) since that row's content
+     * doesn't change meaningfully within one Home session.
+     */
+    private fun showDiscoverPanel() {
+        binding.discoverPanel.visibility = android.view.View.VISIBLE
+        renderSearchHistoryChips()
+        renderDiscoverCuisineChips()
+        if (!discoverTrendingLoaded) {
+            discoverTrendingLoaded = true
+            loadDiscoverTrending()
+        }
+    }
+
+    private fun hideDiscoverPanel() {
+        binding.discoverPanel.visibility = android.view.View.GONE
+    }
+
+    /** Rebuilds the "Recent searches" chip row from [SearchHistoryManager].
+     * Whole-section visibility follows "any history at all", per the
+     * layout's own "hidden entirely when empty" comment. */
+    private fun renderSearchHistoryChips() {
+        val history = SearchHistoryManager.getHistory(this)
+        if (history.isEmpty()) {
+            binding.discoverHistorySection.visibility = android.view.View.GONE
+            return
+        }
+        binding.discoverHistorySection.visibility = android.view.View.VISIBLE
+        binding.searchHistoryChipGroup.removeAllViews()
+        history.forEach { term ->
+            val chip = Chip(this).apply {
+                text = term
+                isCheckable = false
+                textSize = 12f
+                isCloseIconVisible = true
+                closeIconContentDescription = getString(R.string.discover_remove_search_term)
+                setOnClickListener {
+                    // Tapping the chip itself runs that search immediately —
+                    // same as typing it and having the debounce fire, minus
+                    // the wait. Sets the text via the real (non-programmatic)
+                    // path so the existing TextWatcher drives everything
+                    // (hides Discover, schedules runSearchOrReload) exactly
+                    // as if the user had typed it themselves.
+                    binding.searchInput.setText(term)
+                    binding.searchInput.setSelection(term.length)
+                }
+                setOnCloseIconClickListener {
+                    SearchHistoryManager.removeTerm(this@HomeActivity, term)
+                    renderSearchHistoryChips()
+                }
+            }
+            binding.searchHistoryChipGroup.addView(chip)
+        }
+    }
+
+    private fun setupDiscoverPanel() {
+        binding.btnClearSearchHistory.setOnClickListener {
+            SearchHistoryManager.clear(this)
+            renderSearchHistoryChips()
+        }
+    }
+
+    /** Cuisine shortcuts reuse the exact same [FoodCategory] list the
+     * pinned category row already loads (cached from [loadCategories]) —
+     * no second network call, no second data source to keep in sync. */
+    private fun renderDiscoverCuisineChips() {
+        val categories = discoverCategoriesCache.filter { it.slug != "__offers__" }
+        if (categories.isEmpty()) {
+            binding.discoverCuisinesSection.visibility = android.view.View.GONE
+            return
+        }
+        binding.discoverCuisinesSection.visibility = android.view.View.VISIBLE
+        binding.discoverCuisineChipGroup.removeAllViews()
+        categories.forEach { category ->
+            val chip = Chip(this).apply {
+                text = category.name
+                isCheckable = false
+                textSize = 12f
+                setOnClickListener {
+                    // clearSearchInputProgrammatically() already hides
+                    // Discover itself (see its own item #19 comment) — no
+                    // separate hideDiscoverPanel() call needed here.
+                    clearSearchInputProgrammatically()
+                    onCategoryTapped(category)
+                }
+            }
+            binding.discoverCuisineChipGroup.addView(chip)
+        }
+    }
+
+    /** "Trending near you" row — plain reuse of the same endpoint/adapter
+     * shape as Home's own Popular row (see [loadPopularItems]), just into
+     * [discoverTrendingAdapter]/[binding.discoverTrendingList] instead. */
+    private fun loadDiscoverTrending() {
+        lifecycleScope.launch {
+            try {
+                val response = api.getPopularItems()
+                val vegOnly = VegModeManager.isVegOnly(this@HomeActivity)
+                var items: List<PopularItem> = response.body()?.data?.items ?: emptyList()
+                if (vegOnly) items = items.filter { it.isVeg }
+                discoverTrendingAdapter.submit(items)
+                binding.discoverTrendingSection.visibility =
+                    if (items.isNotEmpty()) android.view.View.VISIBLE else android.view.View.GONE
+            } catch (e: Exception) {
+                // Non-fatal — same "row just stays hidden" behavior as
+                // Home's own Popular row on failure.
+                binding.discoverTrendingSection.visibility = android.view.View.GONE
+            }
+        }
     }
 
     private fun setupVoiceSearch() {
@@ -1269,6 +1490,15 @@ class HomeActivity : AppCompatActivity(), AddressEditorBottomSheet.LocationReque
                 binding.btnSearchFilters.visibility =
                     if (rawSearchRestaurants.isEmpty() && rawSearchItems.isEmpty()) android.view.View.GONE
                     else android.view.View.VISIBLE
+
+                // item #19 — recorded once a search actually completes (any
+                // result count, including zero — a zero-result search is
+                // still a term the user cared enough to type and may want to
+                // retry/edit later), not on every debounced keystroke. This
+                // is the one call site that reaches a genuine "the search
+                // ran" moment, as opposed to setupSearch()'s TextWatcher
+                // which fires on every character.
+                SearchHistoryManager.addTerm(this@HomeActivity, query)
 
                 applySearchFiltersAndSubmit()
             } catch (e: kotlinx.coroutines.CancellationException) {
@@ -1337,6 +1567,15 @@ class HomeActivity : AppCompatActivity(), AddressEditorBottomSheet.LocationReque
             applyVegToggleUi(newValue, animate = true)
             reloadCurrentView()
             loadPopularItems()
+            // item #19 — Discover's own Trending row is a separate adapter/
+            // fetch from the Home Popular row above (see discoverTrendingAdapter's
+            // own comment), so toggling veg mode while Discover happens to be
+            // open (vegToggleContainer stays tappable above it — same row as
+            // searchBarContainer, not inside the overlay) needs its own
+            // refetch, same as loadPopularItems() does for the Home row.
+            if (binding.discoverPanel.visibility == android.view.View.VISIBLE) {
+                loadDiscoverTrending()
+            }
         }
     }
 

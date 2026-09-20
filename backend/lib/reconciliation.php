@@ -341,7 +341,7 @@ if (!function_exists('recon_check_wallet_balance_drift')) {
      * Every customer_wallets.balance should equal
      * SUM(credit) - SUM(debit) over that customer's own
      * wallet_transactions — exactly the check wallet_transactions'
-     * own `balance_after` column comment (migration 43) flagged as
+     * own `balance_after` column comment (migration 43b) flagged as
      * "a future reconciliation job" before this file existed.
      * credit_wallet()/debit_wallet() row-lock and update both in one
      * statement pair, so drift here means either a direct DB edit

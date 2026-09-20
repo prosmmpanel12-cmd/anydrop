@@ -44,6 +44,7 @@ require_once __DIR__ . '/_bootstrap.php';
 require_once __DIR__ . '/../lib/audit.php';
 require_once __DIR__ . '/../lib/ledger.php';
 require_once __DIR__ . '/../lib/settings.php';
+require_once __DIR__ . '/../lib/admin_area_scope.php';
 
 $admin = admin_require_login();
 admin_require_permission($admin, 'payouts_view');
@@ -109,6 +110,25 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $flashType = 'error';
     } elseif (!$canEdit) {
         $flash = 'You don\'t have permission to manage settlements.';
+        $flashType = 'error';
+    } elseif (!admin_can_access_area(
+        $db,
+        (int) $admin['id'],
+        (function () use ($db) {
+            // Resolve the POSTed restaurant's area_id directly rather
+            // than trusting anything from the form — a scoped admin
+            // could otherwise settle an out-of-area restaurant just by
+            // editing the hidden restaurant_id field, which is exactly
+            // the "manipulating API parameters" case
+            // area_cash_management.md's Definition of Done calls out.
+            $rid = (int) ($_POST['restaurant_id'] ?? 0);
+            $stmt = $db->prepare('SELECT area_id FROM restaurants WHERE id = :id LIMIT 1');
+            $stmt->execute(['id' => $rid]);
+            $row = $stmt->fetch();
+            return $row ? ($row['area_id'] !== null ? (int) $row['area_id'] : null) : null;
+        })()
+    )) {
+        $flash = 'This restaurant is outside the area(s) your admin account is scoped to.';
         $flashType = 'error';
     } else {
         $formAction = $_POST['form_action'] ?? '';
@@ -225,7 +245,7 @@ $activeNav = 'settlements';
 
 if ($restaurantId !== null) {
     // ---------- Detail mode ----------
-    $rStmt = $db->prepare('SELECT id, name, current_due FROM restaurants WHERE id = :id LIMIT 1');
+    $rStmt = $db->prepare('SELECT id, name, current_due, area_id FROM restaurants WHERE id = :id LIMIT 1');
     $rStmt->execute(['id' => $restaurantId]);
     $restaurant = $rStmt->fetch();
 
@@ -236,6 +256,12 @@ if ($restaurantId !== null) {
         require __DIR__ . '/_layout_foot.php';
         exit;
     }
+
+    // Item #8 — an area-scoped admin can't view/settle a restaurant
+    // outside their granted area(s), even by typing the ?restaurant_id
+    // directly. Checked here (view) in addition to the POST-time check
+    // above (write) — the two are independent gates for the same rule.
+    admin_require_area_access($admin, $db, $restaurant['area_id'] !== null ? (int) $restaurant['area_id'] : null);
 
     $bankStmt = $db->prepare('SELECT * FROM restaurant_bank_details WHERE restaurant_id = :id LIMIT 1');
     $bankStmt->execute(['id' => $restaurantId]);
@@ -577,10 +603,16 @@ if ($q !== '') {
     $sql .= " AND name LIKE :q";
     $params['q'] = "%$q%";
 }
+// Item #8 — a scoped admin only ever sees restaurants inside their
+// granted area(s) here; an unrestricted admin gets '' (no-op).
+[$scopeFilterSql, $scopeParams] = admin_area_scope_sql_filter($db, (int) $admin['id'], 'area_id');
+$sql .= $scopeFilterSql;
+$params = array_merge($params, $scopeParams);
 $sql .= " ORDER BY ABS(current_due) DESC, name LIMIT 200";
 $stmt = $db->prepare($sql);
 $stmt->execute($params);
 $restaurants = $stmt->fetchAll();
+$isAreaScoped = admin_is_area_scoped($db, (int) $admin['id']);
 
 $pageTitle = 'Settlements';
 require __DIR__ . '/_layout_head.php';
@@ -589,6 +621,9 @@ require __DIR__ . '/_layout_head.php';
 <div class="card">
     <h2>Restaurant Settlements</h2>
     <p class="muted">Positive = restaurant owes admin (COD commissions not yet settled). Negative = admin owes restaurant (online-order payouts not yet paid out). Sorted by largest outstanding balance first.</p>
+    <?php if ($isAreaScoped): ?>
+        <p class="muted">🔒 Your admin account is area-scoped — only restaurants in your assigned area(s) are shown.</p>
+    <?php endif; ?>
     <form method="get" class="filter-row">
         <input type="text" name="q" placeholder="Search restaurant name" value="<?= admin_escape($q) ?>">
         <button type="submit" class="btn btn-outline">Search</button>

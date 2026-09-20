@@ -19,10 +19,132 @@
 
 require_once __DIR__ . '/_bootstrap.php';
 require_once __DIR__ . '/../lib/audit.php';
+require_once __DIR__ . '/../lib/admin_area_scope.php';
 
 $admin = admin_require_login();
 admin_require_permission($admin, 'roles_manage');
 $db = Database::get();
+$canManageAreaScopes = admin_has_permission((int) $admin['id'], 'admin_area_scope_manage');
+
+if (!function_exists('admin_permission_keys_for_role')) {
+    /**
+     * All permission keys granted to a role, read straight from
+     * `admin_role_permissions`. Originally this special-cased
+     * `is_system_role` (Super Admin) to return every row in
+     * `admin_permissions` directly, on the assumption that Super Admin
+     * "bypasses" the permission table the way `admin_has_permission()`
+     * does — but checking `admin_has_permission()`'s actual
+     * implementation (lib/admin_auth.php) shows that's wrong: Super
+     * Admin has no bypass at all, it just genuinely holds a real row in
+     * `admin_role_permissions` for every permission, seeded once by
+     * migration 29 and kept current because every migration since that
+     * adds a new permission also grants it to Super Admin (this
+     * codebase's own consistent convention — checked across all 13
+     * migrations that insert into `admin_role_permissions`). So the
+     * plain join below already returns the correct "every permission"
+     * answer for Super Admin without needing a special case, and does
+     * so by reading the same source of truth `admin_has_permission()`
+     * itself relies on, rather than a parallel assumption that could
+     * silently drift out of sync with it.
+     */
+    function admin_permission_keys_for_role(PDO $db, int $roleId): array
+    {
+        $stmt = $db->prepare(
+            'SELECT p.`key` FROM admin_role_permissions rp
+             JOIN admin_permissions p ON p.id = rp.permission_id
+             WHERE rp.role_id = :r'
+        );
+        $stmt->execute(['r' => $roleId]);
+        return array_column($stmt->fetchAll(), 'key');
+    }
+}
+
+if (!function_exists('admin_role_is_within_grantor_scope')) {
+    /**
+     * Item #11 (pending-features priority list; see
+     * docs/AnyDrop_Merged_Admin_Geographic_Scale_Plan_2026-09-13.md,
+     * item P1-3, for the full writeup of why this exists) — "an admin
+     * can only assign roles/scopes that are a subset of their own."
+     * Before this, ANY admin who could reach roles.php (gated only by
+     * the single flat `roles_manage` permission) could create or
+     * reassign another admin to Super Admin, or to any role holding
+     * permissions the grantor doesn't themselves have — a privilege
+     * -escalation path, not just a data-integrity gap.
+     *
+     * Returns null if $targetRoleId is an allowed grant, or an error
+     * string explaining why not. A Super Admin grantor always passes —
+     * checked via a direct `is_system_role` short-circuit below purely
+     * as a cheap optimization; the general subset loop underneath it
+     * would reach the identical answer on its own, since
+     * admin_permission_keys_for_role() correctly returns "every
+     * permission" for Super Admin from real DB rows (see that
+     * function's own docblock). A non-Super-Admin grantor can only
+     * grant a role whose full permission set is entirely contained in
+     * their own — i.e. they can hand out a role no more powerful than
+     * themselves, including handing out their own exact role, but
+     * never something broader.
+     */
+    function admin_role_is_within_grantor_scope(PDO $db, int $grantorAdminId, int $targetRoleId): ?string
+    {
+        if (admin_has_permission($grantorAdminId, 'roles_manage') === false) {
+            // Should be unreachable (the page itself already requires
+            // roles_manage to load at all) — defensive only.
+            return 'You do not have permission to manage roles.';
+        }
+        $grantorStmt = $db->prepare(
+            'SELECT r.id, r.is_system_role FROM admins a JOIN admin_roles r ON r.id = a.role_id WHERE a.id = :id LIMIT 1'
+        );
+        $grantorStmt->execute(['id' => $grantorAdminId]);
+        $grantor = $grantorStmt->fetch();
+        if ($grantor && $grantor['is_system_role']) {
+            return null; // Super Admin can grant anything.
+        }
+
+        $grantorRoleId = $grantor ? (int) $grantor['id'] : 0;
+        $grantorKeys = $grantorRoleId > 0 ? array_flip(admin_permission_keys_for_role($db, $grantorRoleId)) : [];
+        $targetKeys = admin_permission_keys_for_role($db, $targetRoleId);
+
+        foreach ($targetKeys as $key) {
+            if (!isset($grantorKeys[$key])) {
+                return 'You can only assign a role whose permissions are a subset of your own — the selected role includes at least one permission ("' . $key . '") you don\'t have yourself.';
+            }
+        }
+        return null;
+    }
+}
+
+if (!function_exists('admin_area_scope_is_within_grantor_scope')) {
+    /**
+     * Same "subset of your own" rule as
+     * admin_role_is_within_grantor_scope() above, applied to area
+     * scope instead of permissions. An area-scoped admin should not be
+     * able to create/reassign another admin to be UNRESTRICTED
+     * (broader than themselves) or scoped to an area outside their own
+     * granted subtree — either would let a scoped admin manufacture a
+     * more-powerful account than their own.
+     *
+     * Returns null if allowed, or an error string. An unrestricted
+     * grantor (admin_allowed_area_ids() returns null) always passes —
+     * they can assign any area set, including none (unrestricted).
+     */
+    function admin_area_scope_is_within_grantor_scope(PDO $db, int $grantorAdminId, array $targetAreaIds): ?string
+    {
+        $grantorAreaIds = admin_allowed_area_ids($db, $grantorAdminId);
+        if ($grantorAreaIds === null) {
+            return null; // Unrestricted grantor can assign any scope.
+        }
+        if (empty($targetAreaIds)) {
+            return 'You are area-scoped yourself, so you can\'t create or reassign an admin to be unrestricted (broader access than your own account).';
+        }
+        $grantorAreaSet = array_flip($grantorAreaIds);
+        foreach ($targetAreaIds as $aid) {
+            if (!isset($grantorAreaSet[$aid])) {
+                return 'You can only assign areas within your own scope — one or more selected areas are outside it.';
+            }
+        }
+        return null;
+    }
+}
 
 $flash = null;
 $flashType = 'success';
@@ -106,6 +228,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             } elseif (!$chosenRole) {
                 $flash = 'Select a valid role.';
                 $flashType = 'error';
+            } elseif (($roleError = admin_role_is_within_grantor_scope($db, (int) $admin['id'], $newRoleId)) !== null) {
+                // Item #11 — never trust the dropdown; a scoped-down
+                // admin's own UI already hides roles above their level
+                // (see the rendering section below), but this is the
+                // server-side check that actually matters against a
+                // hand-crafted POST.
+                $flash = $roleError;
+                $flashType = 'error';
             } else {
                 $dupe = $db->prepare('SELECT id FROM admins WHERE username = :u LIMIT 1');
                 $dupe->execute(['u' => $newUsername]);
@@ -145,6 +275,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 if (!$roleCheck->fetch()) {
                     $flash = 'Selected role not found.';
                     $flashType = 'error';
+                } elseif (($roleError = admin_role_is_within_grantor_scope($db, (int) $admin['id'], $newRoleId)) !== null) {
+                    // Item #11 — same subset rule as create_admin above,
+                    // since reassigning an EXISTING admin to a more
+                    // -powerful role is the identical escalation vector.
+                    $flash = $roleError;
+                    $flashType = 'error';
                 } else {
                     $upd = $db->prepare('UPDATE admins SET role_id = :r WHERE id = :id');
                     $upd->execute(['r' => $newRoleId, 'id' => $targetAdminId]);
@@ -166,12 +302,99 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 write_audit_log('admin', $admin['id'], 'admin_active_toggled', ['target_admin_id' => $targetAdminId]);
                 $flash = 'Admin status updated.';
             }
+        } elseif ($formAction === 'update_area_scopes') {
+            // Item #8 (PENDING_FEATURES_PRIORITY_2026-09-12.md) —
+            // full-replacement save, same "delete this target's rows,
+            // re-insert the submitted set" shape update_permissions
+            // uses above for admin_role_permissions, just keyed on
+            // admin_id instead of role_id. An empty submitted set is
+            // valid and means "make this admin unrestricted again" —
+            // deliberately not blocked, since area-scoping is meant to
+            // be reversible the same way any other grant is.
+            if (!$canManageAreaScopes) {
+                $flash = 'You don\'t have permission to manage area scopes.';
+                $flashType = 'error';
+            } else {
+                $targetAdminId = (int) ($_POST['scope_admin_id'] ?? 0);
+                $targetCheck = $db->prepare('SELECT id, username FROM admins WHERE id = :id LIMIT 1');
+                $targetCheck->execute(['id' => $targetAdminId]);
+                $targetAdminRow = $targetCheck->fetch();
+
+                if (!$targetAdminRow) {
+                    $flash = 'Admin not found.';
+                    $flashType = 'error';
+                } else {
+                    $submittedAreaIds = array_map('intval', $_POST['area_ids'] ?? []);
+                    // Validate every submitted id is a real service_areas
+                    // row — silently drop anything that isn't, rather
+                    // than inserting an FK-violating row or trusting an
+                    // unvalidated id straight from the form.
+                    $validAreaIds = [];
+                    if (!empty($submittedAreaIds)) {
+                        $allAreaIdsRows = $db->query('SELECT id FROM service_areas')->fetchAll();
+                        $allAreaIdSet = array_flip(array_map('intval', array_column($allAreaIdsRows, 'id')));
+                        foreach ($submittedAreaIds as $aid) {
+                            if (isset($allAreaIdSet[$aid])) {
+                                $validAreaIds[] = $aid;
+                            }
+                        }
+                    }
+
+                    // Item #11 — same "subset of your own" rule as the
+                    // role checks above, applied to area scope: an
+                    // area-scoped admin (who somehow also holds
+                    // admin_area_scope_manage) should not be able to
+                    // grant another admin unrestricted access or access
+                    // to an area outside their own granted subtree —
+                    // either would let a scoped admin manufacture a
+                    // more-powerful account than their own. Checked
+                    // AFTER filtering to valid area ids above, so the
+                    // subset check runs against what will actually be
+                    // saved, not a possibly-bogus submitted id.
+                    $scopeError = admin_area_scope_is_within_grantor_scope($db, (int) $admin['id'], $validAreaIds);
+                    if ($scopeError !== null) {
+                        $flash = $scopeError;
+                        $flashType = 'error';
+                    } else {
+                        $db->beginTransaction();
+                        $db->prepare('DELETE FROM admin_area_scopes WHERE admin_id = :a')->execute(['a' => $targetAdminId]);
+                        $insScope = $db->prepare(
+                            'INSERT INTO admin_area_scopes (admin_id, area_id, created_by_admin_id) VALUES (:a, :ar, :g)'
+                        );
+                        foreach ($validAreaIds as $aid) {
+                            $insScope->execute(['a' => $targetAdminId, 'ar' => $aid, 'g' => $admin['id']]);
+                        }
+                        $db->commit();
+
+                        write_audit_log('admin', $admin['id'], 'admin_area_scopes_updated', [
+                            'target_admin_id' => $targetAdminId,
+                            'target_admin_username' => $targetAdminRow['username'],
+                            'area_ids' => $validAreaIds,
+                        ]);
+                        $flash = empty($validAreaIds)
+                            ? 'Area scope cleared for "' . admin_escape($targetAdminRow['username']) . '" — they now have unrestricted access again.'
+                            : 'Area scope updated for "' . admin_escape($targetAdminRow['username']) . '".';
+                    }
+                }
+            }
         }
     }
 }
 
 // ---------- Data for rendering ----------
 $roles = $db->query('SELECT id, name, is_system_role FROM admin_roles ORDER BY is_system_role DESC, name ASC')->fetchAll();
+
+// Item #11 — the Add Admin / reassign-role dropdowns should only ever
+// offer roles this admin is actually allowed to grant (defense in
+// depth; the real enforcement is the server-side
+// admin_role_is_within_grantor_scope() check on the POST handlers
+// above, since a dropdown filter alone is trivially bypassed by a
+// hand-crafted request — but there's no reason to show an option that
+// would just get rejected anyway).
+$grantableRoles = array_values(array_filter(
+    $roles,
+    fn($r) => admin_role_is_within_grantor_scope($db, (int) $admin['id'], (int) $r['id']) === null
+));
 
 $allPermissions = $db->query('SELECT id, `key`, module, action FROM admin_permissions ORDER BY module ASC, action ASC')->fetchAll();
 $permissionsByModule = [];
@@ -203,6 +426,29 @@ $admins = $db->query(
      FROM admins a LEFT JOIN admin_roles r ON r.id = a.role_id
      ORDER BY a.username ASC'
 )->fetchAll();
+
+// ---------- Item #8 data: area scopes ----------
+$areaNodeById = [];
+foreach ($db->query('SELECT id, name, parent_id FROM service_areas')->fetchAll() as $row) {
+    $areaNodeById[(int) $row['id']] = $row;
+}
+$areaOptions = $db->query('SELECT id, name, parent_id FROM service_areas ORDER BY name')->fetchAll();
+
+$adminScopeAreaIds = []; // admin_id => [area_id, ...]
+foreach ($db->query('SELECT admin_id, area_id FROM admin_area_scopes')->fetchAll() as $row) {
+    $adminScopeAreaIds[(int) $row['admin_id']][] = (int) $row['area_id'];
+}
+
+$editingScopeAdminId = isset($_GET['edit_scope']) ? (int) $_GET['edit_scope'] : null;
+$editingScopeAdmin = null;
+if ($editingScopeAdminId) {
+    foreach ($admins as $a) {
+        if ((int) $a['id'] === $editingScopeAdminId) {
+            $editingScopeAdmin = $a;
+            break;
+        }
+    }
+}
 
 $csrf = admin_csrf_token();
 
@@ -270,6 +516,42 @@ require __DIR__ . '/_layout_head.php';
     </div>
     <?php endif; ?>
 
+    <?php if ($editingScopeAdmin): ?>
+    <div class="section">
+    <div class="card">
+        <h2>Area scope — <?= admin_escape($editingScopeAdmin['username']) ?></h2>
+        <p class="muted">
+            Item #8 (area_cash_management.md §16-17). Check one or more areas
+            to restrict this admin to only those areas' restaurants/riders on
+            the Settlements and Rider Settlements pages — a checked area also
+            covers every area/city/district beneath it. Leave everything
+            unchecked to make this admin unrestricted (full access), which is
+            also the default for any admin with no scope set.
+        </p>
+        <?php if (!$canManageAreaScopes): ?>
+            <p class="muted">You don't have permission to change this (needs <code>admin_area_scope_manage</code>).</p>
+        <?php else: ?>
+        <form method="post">
+            <input type="hidden" name="csrf_token" value="<?= admin_escape($csrf) ?>">
+            <input type="hidden" name="form_action" value="update_area_scopes">
+            <input type="hidden" name="scope_admin_id" value="<?= (int) $editingScopeAdmin['id'] ?>">
+            <div class="perm-grid" style="display:flex; flex-wrap:wrap; gap:10px 18px; max-height:320px; overflow-y:auto; margin-bottom:12px;">
+                <?php foreach ($areaOptions as $a):
+                    $checked = in_array((int) $a['id'], $adminScopeAreaIds[$editingScopeAdmin['id']] ?? [], true);
+                ?>
+                    <label style="font-size:13px; display:flex; align-items:center; gap:5px;">
+                        <input type="checkbox" name="area_ids[]" value="<?= (int) $a['id'] ?>" <?= $checked ? 'checked' : '' ?>>
+                        <?= admin_escape(admin_area_breadcrumb_compact($a, $areaNodeById)) ?>
+                    </label>
+                <?php endforeach; ?>
+            </div>
+            <button type="submit" class="btn btn-primary">Save area scope</button>
+        </form>
+        <?php endif; ?>
+    </div>
+    </div>
+    <?php endif; ?>
+
     <div class="section">
     <div class="card">
         <h2>Add Admin</h2>
@@ -295,7 +577,7 @@ require __DIR__ . '/_layout_head.php';
             <div>
                 <label class="field-label">Role</label>
                 <select name="new_admin_role_id" required>
-                    <?php foreach ($roles as $r): ?>
+                    <?php foreach ($grantableRoles as $r): ?>
                         <option value="<?= (int) $r['id'] ?>"><?= admin_escape($r['name']) ?></option>
                     <?php endforeach; ?>
                 </select>
@@ -310,7 +592,7 @@ require __DIR__ . '/_layout_head.php';
         <h2>Admins</h2>
         <div class="table-responsive">
         <table>
-            <tr><th>Username</th><th>Email</th><th>Role</th><th>Status</th><th></th></tr>
+            <tr><th>Username</th><th>Email</th><th>Role</th><th>Area Scope</th><th>Status</th><th></th></tr>
             <?php foreach ($admins as $a): ?>
                 <tr>
                     <td><?= admin_escape($a['username']) ?><?= $a['id'] === $admin['id'] ? ' <span class="muted">(you)</span>' : '' ?></td>
@@ -324,13 +606,53 @@ require __DIR__ . '/_layout_head.php';
                                 <input type="hidden" name="form_action" value="assign_admin_role">
                                 <input type="hidden" name="admin_id" value="<?= (int) $a['id'] ?>">
                                 <select name="new_role_id" onchange="this.form.submit()" data-no-loading>
-                                    <?php foreach ($roles as $r): ?>
+                                    <?php
+                                        // Item #11 — offer only roles this admin can
+                                        // legally grant, but always include the
+                                        // target's CURRENT role too even if it isn't
+                                        // one of those (e.g. a Super Admin granted it
+                                        // previously) — otherwise the <select> would
+                                        // silently default to a different option than
+                                        // what's actually saved, which is confusing
+                                        // and not what this admin asked for.
+                                        $dropdownRoles = $grantableRoles;
+                                        $currentRoleInList = false;
+                                        foreach ($dropdownRoles as $gr) {
+                                            if ((int) $gr['id'] === (int) $a['role_id']) {
+                                                $currentRoleInList = true;
+                                                break;
+                                            }
+                                        }
+                                        if (!$currentRoleInList) {
+                                            foreach ($roles as $r) {
+                                                if ((int) $r['id'] === (int) $a['role_id']) {
+                                                    $dropdownRoles[] = $r;
+                                                    break;
+                                                }
+                                            }
+                                        }
+                                    ?>
+                                    <?php foreach ($dropdownRoles as $r): ?>
                                         <option value="<?= (int) $r['id'] ?>" <?= (int) $r['id'] === (int) $a['role_id'] ? 'selected' : '' ?>>
-                                            <?= admin_escape($r['name']) ?>
+                                            <?= admin_escape($r['name']) ?><?= (int) $r['id'] === (int) $a['role_id'] && !$currentRoleInList ? ' (current — you can\'t grant this, but it stays selected until changed)' : '' ?>
                                         </option>
                                     <?php endforeach; ?>
                                 </select>
                             </form>
+                        <?php endif; ?>
+                    </td>
+                    <td>
+                        <?php $scopeIds = $adminScopeAreaIds[$a['id']] ?? []; ?>
+                        <?php if (empty($scopeIds)): ?>
+                            <span class="muted">Unrestricted</span>
+                        <?php else: ?>
+                            <span title="<?= admin_escape(implode(', ', array_map(
+                                fn($id) => isset($areaNodeById[$id]) ? admin_area_breadcrumb_compact($areaNodeById[$id], $areaNodeById) : (string) $id,
+                                $scopeIds
+                            ))) ?>">🔒 <?= count($scopeIds) ?> area<?= count($scopeIds) === 1 ? '' : 's' ?></span>
+                        <?php endif; ?>
+                        <?php if ($canManageAreaScopes): ?>
+                            <br><a class="btn btn-outline" style="margin-top:4px;" href="roles.php?edit_scope=<?= (int) $a['id'] ?>">Edit scope</a>
                         <?php endif; ?>
                     </td>
                     <td>

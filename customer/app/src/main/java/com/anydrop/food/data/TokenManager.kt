@@ -36,6 +36,20 @@ class TokenManager(context: Context) {
 
     fun getMobile(): String? = prefs.getString(KEY_MOBILE, null)
 
+    // PENDING_FEATURES_PRIORITY_2026-09-12.md item #6 — local dedup for
+    // the in-app broadcast popup. Deliberately local-only (not a
+    // server-side `broadcast_seen` table, per that item's own note on
+    // why): a popup reappearing once after a reinstall/new device is an
+    // acceptable cost for not needing a new table + endpoint just to
+    // track "did this exact device see this exact banner already."
+    // -1 default so id 0 could never accidentally read as "already seen"
+    // (ids are BIGINT UNSIGNED AUTO_INCREMENT starting at 1).
+    fun getLastSeenBroadcastId(): Int = prefs.getInt(KEY_LAST_SEEN_BROADCAST_ID, -1)
+
+    fun setLastSeenBroadcastId(id: Int) {
+        prefs.edit().putInt(KEY_LAST_SEEN_BROADCAST_ID, id).apply()
+    }
+
     fun clear() {
         prefs.edit().clear().apply()
     }
@@ -46,5 +60,6 @@ class TokenManager(context: Context) {
         private const val KEY_EMAIL = "email"
         private const val KEY_NAME = "name"
         private const val KEY_MOBILE = "mobile"
+        private const val KEY_LAST_SEEN_BROADCAST_ID = "last_seen_broadcast_id"
     }
 }

@@ -1,7 +1,7 @@
 <?php
 /**
  * Anydrop — Refund System (recall.md Phase C item 25, section 19;
- * doc 21 §2.2/§5.7). Migration 42.
+ * doc 21 §2.2/§5.7). Migration 42b.
  *
  * Same "one function everyone calls" shape as lib/ledger.php — every
  * refund state transition goes through this file so a refunds row,
@@ -21,7 +21,7 @@
  *            (rejected is an off-ramp from under_review or approved)
  *
  * Two DISTINCT completion paths from 'approved' depending on
- * refunds.method (migration 42's ENUM):
+ * refunds.method (migration 42b's ENUM):
  *   - 'manual_upi_bank_transfer' (default): approved -> processing
  *     (mark_refund_processing(), reference captured) -> refunded
  *     (complete_refund(), platform_ledger 'refund_out' written).
@@ -31,7 +31,7 @@
  *     that function's own kdoc for why).
  * Nothing currently sets method='wallet' on refund CREATION —
  * create_refund_request() always defaults to manual_upi_bank_transfer
- * per migration 42's DEFAULT. An admin (or a future customer-facing
+ * per migration 42b's DEFAULT. An admin (or a future customer-facing
  * "refund to wallet instead" choice) picking wallet happens at
  * approve time — see admin/refunds.php's Approve-as-Wallet button.
  */
@@ -134,7 +134,7 @@ if (!function_exists('auto_wallet_refund_on_cancel')) {
      * experiences as one instant event. Same "no redundant second
      * notification" call complete_refund_to_wallet() already makes.
      *
-     * Still writes exactly one `refunds` row (migration 42's
+     * Still writes exactly one `refunds` row (migration 42b's
      * UNIQUE(order_id) is respected) so this order's refund history
      * looks the same to any future query/report as a manually-
      * completed wallet refund would — it's just already in its
@@ -218,27 +218,63 @@ if (!function_exists('get_refund_for_order')) {
 
 if (!function_exists('admin_list_refunds')) {
     /** @param string|null $statusFilter One status, or null for everything not yet terminal (requested/under_review/approved/processing). */
-    function admin_list_refunds(PDO $db, ?string $statusFilter = null): array
+    /**
+     * $allowedAreaIds: null = unrestricted (unchanged behavior, every
+     * caller before Item #8's cash-flow.php follow-up session passed
+     * nothing here). A non-null array restricts to refunds whose
+     * order's restaurant falls in one of those service_areas ids —
+     * same "join to restaurants since the target table has no area_id
+     * of its own" shape admin/cash-flow.php's $paidStmt/$revenueStmt
+     * already use, and same "an admin with a scope, empty array still
+     * means access to nothing" contract as
+     * admin_area_scope_sql_filter() in lib/admin_area_scope.php.
+     */
+    function admin_list_refunds(PDO $db, ?string $statusFilter = null, ?array $allowedAreaIds = null): array
     {
+        $areaJoin = '';
+        $areaWhere = '';
+        $areaParams = [];
+        if ($allowedAreaIds !== null) {
+            $areaJoin = 'JOIN restaurants rr ON rr.id = o.restaurant_id';
+            if (empty($allowedAreaIds)) {
+                // Scoped admin with literally no granted areas (shouldn't
+                // normally happen — a scope row always implies at least
+                // one area — but fail closed rather than silently
+                // falling through to "show everything").
+                $areaWhere = 'AND 1 = 0';
+            } else {
+                $placeholders = [];
+                foreach (array_values($allowedAreaIds) as $i => $aid) {
+                    $key = "area_$i";
+                    $placeholders[] = ":$key";
+                    $areaParams[$key] = $aid;
+                }
+                $areaWhere = 'AND rr.area_id IN (' . implode(',', $placeholders) . ')';
+            }
+        }
+
         if ($statusFilter !== null) {
             $stmt = $db->prepare(
-                'SELECT r.*, o.order_code, o.grand_total AS order_grand_total, c.name AS customer_name, c.mobile AS customer_phone
-                 FROM refunds r
-                 JOIN orders o ON o.id = r.order_id
-                 JOIN customers c ON c.id = r.customer_id
-                 WHERE r.status = :status
-                 ORDER BY r.requested_at ASC'
-            );
-            $stmt->execute(['status' => $statusFilter]);
-        } else {
-            $stmt = $db->query(
                 "SELECT r.*, o.order_code, o.grand_total AS order_grand_total, c.name AS customer_name, c.mobile AS customer_phone
                  FROM refunds r
                  JOIN orders o ON o.id = r.order_id
                  JOIN customers c ON c.id = r.customer_id
-                 WHERE r.status IN ('requested','under_review','approved','processing')
+                 $areaJoin
+                 WHERE r.status = :status $areaWhere
                  ORDER BY r.requested_at ASC"
             );
+            $stmt->execute(array_merge(['status' => $statusFilter], $areaParams));
+        } else {
+            $stmt = $db->prepare(
+                "SELECT r.*, o.order_code, o.grand_total AS order_grand_total, c.name AS customer_name, c.mobile AS customer_phone
+                 FROM refunds r
+                 JOIN orders o ON o.id = r.order_id
+                 JOIN customers c ON c.id = r.customer_id
+                 $areaJoin
+                 WHERE r.status IN ('requested','under_review','approved','processing') $areaWhere
+                 ORDER BY r.requested_at ASC"
+            );
+            $stmt->execute($areaParams);
         }
         return $stmt->fetchAll();
     }
@@ -422,7 +458,7 @@ if (!function_exists('complete_refund')) {
 
 if (!function_exists('complete_refund_to_wallet')) {
     /**
-     * item 15's reserved wallet-refund path (migration 42's `method`
+     * item 15's reserved wallet-refund path (migration 42b's `method`
      * ENUM already includes 'wallet'; nothing wrote it until now).
      * Admin action from the 'approved' state — deliberately skips
      * 'processing' entirely, unlike complete_refund()'s manual-

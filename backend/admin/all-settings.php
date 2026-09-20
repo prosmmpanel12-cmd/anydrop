@@ -26,15 +26,50 @@
  *
  * Gated on `settings_manage`, same as every other page in this
  * "Settings" nav group.
+ *
+ * Item #P0-7 hardening, 2026-09-13 (pending-features priority list;
+ * see docs/AnyDrop_Merged_Admin_Geographic_Scale_Plan_2026-09-13.md
+ * for the full writeup — this is the "lighter version" the plan doc
+ * itself recommended: lock down the specific always-Super-Admin-only
+ * keys now, rather than waiting for a full state/city admin role
+ * hierarchy (P1-2) to exist first). Before this, this page's generic
+ * editor exposed EVERY app_settings row to anyone holding the single
+ * flat `settings_manage` permission — including real secrets that
+ * happen to live in this table alongside harmless operational tuning:
+ * `cron_secret_key` (lib/settings.php's require_cron_key() — the
+ * shared-secret gate for every backend/crons/*.php endpoint),
+ * `fcm_service_account_json`/`fcm_access_token` (a Google service
+ * -account credential, also editable via fcm-settings.php — see that
+ * file's own matching hardening), and `google_directions_api_key`
+ * (directions-settings.php). PROTECTED_SETTING_KEYS below is a
+ * hardcoded PHP list rather than a new app_settings column/migration —
+ * deliberately the smaller, schema-free version of this fix, since a
+ * short curated list is easy to read, easy to extend, and this is
+ * meant to be the interim fix, not the final per-scope settings design
+ * P0-7's own writeup describes as needing P1-2 first. A protected
+ * key's current value is masked (not shown at all) to a non-Super
+ * -Admin viewer, and any attempt to save one via a hand-crafted POST
+ * is rejected server-side regardless of what the UI shows.
  */
 
 require_once __DIR__ . '/_bootstrap.php';
 require_once __DIR__ . '/../lib/audit.php';
 require_once __DIR__ . '/../lib/settings.php';
 
+// Item #P0-7 — see this file's own header comment above for why each
+// of these specifically. Extend this list (not a DB migration) if a
+// future setting needs the same always-Super-Admin-only treatment.
+const PROTECTED_SETTING_KEYS = [
+    'cron_secret_key',
+    'fcm_service_account_json',
+    'fcm_access_token',
+    'google_directions_api_key',
+];
+
 $admin = admin_require_login();
 admin_require_permission($admin, 'settings_manage');
 $db = Database::get();
+$isSuperAdmin = admin_is_super_admin((int) $admin['id']);
 
 $flash = null;
 $flashType = 'success';
@@ -48,6 +83,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $value = (string) ($_POST['value'] ?? '');
         if ($key === '') {
             $flash = 'Missing key.';
+            $flashType = 'error';
+        } elseif (in_array($key, PROTECTED_SETTING_KEYS, true) && !$isSuperAdmin) {
+            // Item #P0-7 — never trust that the form field was actually
+            // disabled client-side; re-check here regardless of what
+            // the page rendered, same "never trust UI scope" principle
+            // used everywhere else in this codebase's RBAC work.
+            $flash = 'This setting is Super-Admin-only and can\'t be changed from your account.';
             $flashType = 'error';
         } else {
             set_setting($key, $value);
@@ -97,21 +139,33 @@ require __DIR__ . '/_layout_head.php';
     <div class="table-responsive">
     <table>
         <tr><th style="width:26%;">Key</th><th style="width:34%;">Value</th><th>Description</th><th style="width:80px;"></th></tr>
-        <?php foreach ($rows as $row): ?>
+        <?php foreach ($rows as $row):
+            $isProtected = in_array($row['key'], PROTECTED_SETTING_KEYS, true);
+            $canEditThisRow = !$isProtected || $isSuperAdmin;
+        ?>
         <tr>
-            <td><code><?= admin_escape($row['key']) ?></code></td>
             <td>
+                <code><?= admin_escape($row['key']) ?></code>
+                <?php if ($isProtected): ?>
+                    <span class="badge inactive" title="Super-Admin-only, regardless of your role's settings_manage permission">🔒 Super Admin only</span>
+                <?php endif; ?>
+            </td>
+            <td>
+                <?php if ($isProtected && !$isSuperAdmin): ?>
+                    <span class="muted">•••••••• (hidden — Super Admin only)</span>
+                <?php else: ?>
                 <form method="post" style="display:flex; gap:6px; align-items:flex-start;">
                     <input type="hidden" name="csrf_token" value="<?= admin_escape($csrf) ?>">
                     <input type="hidden" name="form_action" value="save_value">
                     <input type="hidden" name="key" value="<?= admin_escape($row['key']) ?>">
                     <?php if (strlen((string) $row['value']) > 60): ?>
-                        <textarea name="value" rows="2" style="flex:1; min-width:160px;"><?= admin_escape($row['value']) ?></textarea>
+                        <textarea name="value" rows="2" style="flex:1; min-width:160px;" <?= $canEditThisRow ? '' : 'disabled' ?>><?= admin_escape($row['value']) ?></textarea>
                     <?php else: ?>
-                        <input type="text" name="value" value="<?= admin_escape($row['value']) ?>" style="flex:1; min-width:120px;">
+                        <input type="text" name="value" value="<?= admin_escape($row['value']) ?>" style="flex:1; min-width:120px;" <?= $canEditThisRow ? '' : 'disabled' ?>>
                     <?php endif; ?>
-                    <button type="submit" class="btn btn-outline">Save</button>
+                    <button type="submit" class="btn btn-outline" <?= $canEditThisRow ? '' : 'disabled' ?>>Save</button>
                 </form>
+                <?php endif; ?>
             </td>
             <td class="muted"><?= $row['description'] ? admin_escape($row['description']) : '—' ?></td>
             <td class="muted">&nbsp;</td>

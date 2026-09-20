@@ -286,6 +286,157 @@
 
     </LinearLayout>
 
+    <!-- Discover pre-search state (item #19, Zomato-style) — shown the
+         moment searchInput gains focus with an empty query, hidden the
+         instant either a query is typed (runSearchOrReload takes over) or
+         focus is lost with nothing typed. Overlays everything below the
+         search bar (categoryList/swipeRefresh/etc.) the same "elevation +
+         matching background, not a resize" approach collapsibleFilters
+         above already uses, for the same reason: showing/hiding this must
+         never resize or scroll-jump whatever is underneath. Fully scrolls
+         internally (own NestedScrollView) since Trending + Popular cuisines
+         can run long on a tall content list. -->
+    <androidx.core.widget.NestedScrollView
+        android:id="@+id/discoverPanel"
+        android:layout_width="0dp"
+        android:layout_height="0dp"
+        android:background="@color/background"
+        android:elevation="4dp"
+        android:visibility="gone"
+        android:fillViewport="true"
+        tools:visibility="visible"
+        app:layout_constraintTop_toBottomOf="@id/searchBarContainer"
+        app:layout_constraintBottom_toBottomOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintEnd_toEndOf="parent">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:paddingBottom="24dp">
+
+            <!-- Recent searches — hidden entirely when history is empty,
+                 per SearchHistoryManager's own "nothing to show" case. -->
+            <LinearLayout
+                android:id="@+id/discoverHistorySection"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:paddingTop="16dp"
+                android:visibility="gone"
+                tools:visibility="visible">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal"
+                    android:paddingHorizontal="16dp"
+                    android:gravity="center_vertical">
+
+                    <TextView
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="@string/discover_recent_searches"
+                        android:textSize="14sp"
+                        android:textStyle="bold"
+                        android:textColor="@color/text_primary" />
+
+                    <TextView
+                        android:id="@+id/btnClearSearchHistory"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:padding="4dp"
+                        android:text="@string/discover_clear_all"
+                        android:textSize="12sp"
+                        android:textStyle="bold"
+                        android:textColor="@color/anydrop_primary"
+                        android:background="?attr/selectableItemBackgroundBorderless" />
+
+                </LinearLayout>
+
+                <com.google.android.material.chip.ChipGroup
+                    android:id="@+id/searchHistoryChipGroup"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:paddingHorizontal="12dp"
+                    app:singleSelection="false" />
+
+            </LinearLayout>
+
+            <!-- Popular cuisines — same FoodCategory data source as the
+                 pinned categoryList row, reused here as tappable shortcuts
+                 rather than a duplicate icon-card grid (recall.md's own
+                 "don't create multiple incompatible flows" spirit applied
+                 to chip UI, not just address flows). -->
+            <LinearLayout
+                android:id="@+id/discoverCuisinesSection"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:paddingTop="18dp"
+                android:visibility="gone"
+                tools:visibility="visible">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="16dp"
+                    android:text="@string/discover_popular_cuisines"
+                    android:textSize="14sp"
+                    android:textStyle="bold"
+                    android:textColor="@color/text_primary" />
+
+                <com.google.android.material.chip.ChipGroup
+                    android:id="@+id/discoverCuisineChipGroup"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:paddingHorizontal="12dp"
+                    app:singleSelection="false" />
+
+            </LinearLayout>
+
+            <!-- Trending dishes near you — reuses PopularItemsAdapter/
+                 home/popular-items.php verbatim (same endpoint powering
+                 Home's own "Popular dishes" row), per the priority doc's
+                 own suggestion to avoid a new backend endpoint here. -->
+            <LinearLayout
+                android:id="@+id/discoverTrendingSection"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:paddingTop="18dp"
+                android:visibility="gone"
+                tools:visibility="visible">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="16dp"
+                    android:text="@string/discover_trending_near_you"
+                    android:textSize="14sp"
+                    android:textStyle="bold"
+                    android:textColor="@color/text_primary" />
+
+                <androidx.recyclerview.widget.RecyclerView
+                    android:id="@+id/discoverTrendingList"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:orientation="horizontal"
+                    android:paddingHorizontal="12dp"
+                    android:clipToPadding="false"
+                    tools:listitem="@layout/item_popular_dish" />
+
+            </LinearLayout>
+
+        </LinearLayout>
+
+    </androidx.core.widget.NestedScrollView>
+
     <!-- Category row: permanently pinned, always visible, right below the
          search bar — NOT part of the scrollable content at all, and no
          show/hide animation of its own. Earlier attempts tried to keep it

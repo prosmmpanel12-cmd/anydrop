@@ -21,6 +21,15 @@
  *
  * Gated on `settings_manage`, already seeded by migration 29 — no new
  * RBAC migration needed, same as fcm-settings.php.
+ *
+ * Item #P0-7 hardening, 2026-09-13 (pending-features priority list;
+ * see all-settings.php's matching header comment for the fuller
+ * writeup). Saving or clearing this key is now Super-Admin-only
+ * regardless of a narrower role's `settings_manage` permission — a
+ * live, billable Google API credential is the same class of secret as
+ * FCM's service-account JSON, just lower blast-radius if leaked
+ * (route-line display only, not push-notification delivery), so it
+ * gets the identical treatment for consistency.
  */
 
 require_once __DIR__ . '/_bootstrap.php';
@@ -30,6 +39,7 @@ require_once __DIR__ . '/../lib/settings.php';
 $admin = admin_require_login();
 admin_require_permission($admin, 'settings_manage');
 $db = Database::get();
+$isSuperAdmin = admin_is_super_admin((int) $admin['id']);
 
 $flash = null;
 $flashType = 'success';
@@ -41,7 +51,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     } else {
         $formAction = $_POST['form_action'] ?? '';
 
-        if ($formAction === 'save_key') {
+        if (in_array($formAction, ['save_key', 'clear_key'], true) && !$isSuperAdmin) {
+            $flash = 'The Directions API key is Super-Admin-only and can\'t be changed from your account.';
+            $flashType = 'error';
+        } elseif ($formAction === 'save_key') {
             $pasted = trim($_POST['api_key'] ?? '');
             if ($pasted === '') {
                 $flash = 'Paste a Directions API key before saving.';
@@ -111,15 +124,21 @@ require __DIR__ . '/_layout_head.php';
         <p><span class="badge inactive">Not configured</span> Route lines and ETA/distance are disabled on the customer tracking map until a key is saved.</p>
     <?php endif; ?>
 
+    <?php if (!$isSuperAdmin): ?>
+        <p class="muted" style="padding:10px;border-radius:8px;background:var(--bg-subtle,rgba(128,128,128,0.08));">
+            🔒 Saving or clearing this key is Super-Admin-only.
+        </p>
+    <?php endif; ?>
+
     <form method="post">
         <input type="hidden" name="csrf_token" value="<?= admin_escape($csrf) ?>">
         <input type="hidden" name="form_action" value="save_key">
         <label class="field-label" for="api-key"><?= $isConfigured ? 'Replace key' : 'Directions API key' ?></label>
-        <input type="text" id="api-key" name="api_key" placeholder="AIzaSy..." style="width:100%;max-width:480px" autocomplete="off">
+        <input type="text" id="api-key" name="api_key" placeholder="AIzaSy..." style="width:100%;max-width:480px" autocomplete="off" <?= $isSuperAdmin ? '' : 'disabled' ?>>
         <p class="muted" style="margin-top:6px">Never shown back in full once saved — only the last 4 characters, above.</p>
-        <button type="submit" class="btn btn-primary" style="margin-top:8px">Save</button>
+        <button type="submit" class="btn btn-primary" style="margin-top:8px" <?= $isSuperAdmin ? '' : 'disabled' ?>>Save</button>
         <?php if ($isConfigured): ?>
-        <button type="submit" form="clear-form" class="btn btn-outline danger" style="margin-top:8px">Clear saved key</button>
+        <button type="submit" form="clear-form" class="btn btn-outline danger" style="margin-top:8px" <?= $isSuperAdmin ? '' : 'disabled' ?>>Clear saved key</button>
         <?php endif; ?>
     </form>
     <form id="clear-form" method="post" onsubmit="return confirm('Remove the saved Directions API key? The customer tracking map will stop showing route lines and ETA until a new one is saved.');" style="display:none">

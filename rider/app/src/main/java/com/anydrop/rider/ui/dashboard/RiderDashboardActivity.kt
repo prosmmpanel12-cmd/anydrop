@@ -228,6 +228,38 @@ class RiderDashboardActivity : AppCompatActivity() {
         pollDashboardState()
         refreshEarnings()
         updateNotificationBadge()
+
+        // PENDING_FEATURES_PRIORITY_2026-09-12.md item #6 — in-app
+        // broadcast popup. Same "once per app start" placement/reasoning
+        // as the Customer/Restaurant apps' onCreate() equivalents; this
+        // Activity is the rider app's own once-per-process entry point
+        // (goToLogin() returns above before reaching here on a logged-
+        // out launch, and this onCreate only runs once per process same
+        // as the other two apps' chosen entry points).
+        checkForBroadcastPopup()
+    }
+
+    /**
+     * PENDING_FEATURES_PRIORITY_2026-09-12.md item #6 — fetches this
+     * rider's newest broadcast and shows it if it's newer than whatever
+     * TokenManager last recorded as seen. Same write-then-show ordering
+     * as the Customer/Restaurant apps' equivalents, for the same reason
+     * (a process death mid-popup can't cause a reshow).
+     */
+    private fun checkForBroadcastPopup() {
+        lifecycleScope.launch {
+            try {
+                val broadcast = api.getLatestBroadcast().body()?.data?.broadcast ?: return@launch
+                if (broadcast.id > tokenManager.getLastSeenBroadcastId()) {
+                    tokenManager.setLastSeenBroadcastId(broadcast.id)
+                    com.anydrop.rider.ui.common.BroadcastPopupDialog.newInstance(broadcast)
+                        .show(supportFragmentManager, "broadcast_popup")
+                }
+            } catch (e: Exception) {
+                // Silent — fire-and-forget, same stance as the Customer/
+                // Restaurant apps' equivalent call sites.
+            }
+        }
     }
 
     override fun onResume() {
@@ -543,8 +575,12 @@ class RiderDashboardActivity : AppCompatActivity() {
         if (!tokenManager.getIsOnline() && !hasActiveOrder) return
         lifecycleScope.launch {
             try {
+                // Superseded screen (see this class's own kdoc) — kept
+                // compiling only, not reworked for item #7's multi-order
+                // list; just takes the first active order same as this
+                // screen's original single-card assumption always did.
                 val currentResponse = api.getCurrentOrder()
-                val order = if (currentResponse.isSuccessful) currentResponse.body()?.data?.order else null
+                val order = if (currentResponse.isSuccessful) currentResponse.body()?.data?.orders?.firstOrNull() else null
                 if (order != null) {
                     hasActiveOrder = true
                     clearOffer()

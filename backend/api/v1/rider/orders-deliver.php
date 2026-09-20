@@ -50,6 +50,18 @@
  * §19's literal flat-base/per-km wording). Same transaction as the
  * status flip, so a rolled-back delivery never leaves a dangling
  * earnings row, identical reasoning to the COD ledger calls.
+ *
+ * Idempotent replay (PENDING_FEATURES_PRIORITY_2026-09-12.md item #4,
+ * same reasoning as orders-accept.php/orders-pickup.php's own kdocs): a
+ * dropped connection right after a successful delivery, followed by a
+ * retry, would otherwise hit `if ($order['status'] !== 'out_for_delivery')`
+ * and get `invalid_state` for a delivery that actually completed —
+ * misleading, and worse here than the other two endpoints since it
+ * could plausibly make a rider re-attempt OTP entry for an order that's
+ * already done. Checked immediately after ownership lookup, before the
+ * OTP check. The already-recorded earning amount is looked back up
+ * (not recomputed) so a replay's response matches what actually landed
+ * in the ledger the first time, not a second calculation of it.
  */
 
 require_once __DIR__ . '/../../../config/database.php';
@@ -90,6 +102,20 @@ $order = $orderStmt->fetch();
 
 if (!$order) {
     respond_error('not_found', 404);
+}
+if ($order['status'] === 'delivered') {
+    $earnStmt = $db->prepare(
+        "SELECT amount FROM rider_earnings_ledger
+         WHERE order_id = :order_id AND rider_id = :rider_id AND entry_type = 'delivery_earning'
+         ORDER BY id DESC LIMIT 1"
+    );
+    $earnStmt->execute(['order_id' => $orderId, 'rider_id' => $riderId]);
+    $earnRow = $earnStmt->fetch();
+    respond_ok([
+        'order_id' => $orderId,
+        'status' => 'delivered',
+        'earning_amount' => $earnRow ? (float) $earnRow['amount'] : null,
+    ]);
 }
 if ($order['status'] !== 'out_for_delivery') {
     respond_error('invalid_state', 409);

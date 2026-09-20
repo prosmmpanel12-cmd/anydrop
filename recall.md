@@ -108,7 +108,7 @@ all confirmed genuine, nothing stale to correct. Confirmed the
 sandbox's standing limitation is unchanged (still no `php`/`mysql`/
 Android SDK, network still disabled) before doing anything further.
 Owner chose to build item 25 (Refund System) in parallel rather than
-wait on device/build verification for item 24. Built: migration 42
+wait on device/build verification for item 24. Built: migration 42b
 (`refunds` table, admin-configurable `refund_expected_days` setting,
 `refunds_view`/`refunds_manage` RBAC keys), `lib/refunds.php` (single
 write-path, mirrors `lib/ledger.php`'s pattern — `create_refund_
@@ -189,10 +189,10 @@ Android SDK, live `curl` still failing) before starting. Owner chose
 Wallet over Offers Engine / real-gateway prep. Read doc 19 §3's schema
 sketch (`customer_wallets`/`wallet_transactions`) and §12's explicitly-
 flagged-open "split payment vs wallet-only" question before designing
-anything — resolved it the same way doc 23 §A5 and migration 42 both
+anything — resolved it the same way doc 23 §A5 and migration 42b both
 already resolved their own "no partial" questions: wallet-only, no
 split, consistent with the rest of this codebase's payment model.
-Built: migration 43, `lib/wallet.php` (mirrors `lib/refunds.php`'s
+Built: migration 43b, `lib/wallet.php` (mirrors `lib/refunds.php`'s
 "one write-path" shape, `SELECT ... FOR UPDATE` row-locking so
 concurrent credits/debits on the same wallet can't race off a stale
 balance read), `api/v1/customer/wallet.php` (read-only balance +
@@ -1595,7 +1595,7 @@ upload.
 
 **Status: 🟡 BACKEND + ADMIN BUILT 2026-08-23, NOT device/build-
 verified. Checkout/wallet-payment integration deliberately NOT
-built — see below.** Migration 43 (`customer_wallets` +
+built — see below.** Migration 43b (`customer_wallets` +
 `wallet_transactions` append-only ledger — same pattern as
 `restaurant_due_ledger`/`refunds`, `balance_after` snapshotted per row
 so the balance is always reconstructable, not just trusted), RBAC keys
@@ -1622,7 +1622,7 @@ table exists" — now it does).
 open, unresolved question:** wallet-as-full-payment-method only, no
 split/hybrid payment — mirrors the same "doesn't model partial
 payments" constraint this codebase already applies twice (doc 23 §A5
-for UPI, migration 42 for refunds). A wallet order would need to be
+for UPI, migration 42b for refunds). A wallet order would need to be
 covered entirely by wallet balance or not placed at all.
 
 **Deliberately NOT built this session — checkout integration:**
@@ -1644,7 +1644,7 @@ bank transfer) — `credit_wallet()` now exists and is what that hookup
 would call, but `complete_refund()` still only handles
 `manual_upi_bank_transfer`; wiring that is a small, well-scoped
 follow-up once wallet is otherwise verified. **Cashback**: the
-`wallet_cashback_expiry_days` setting is stored (migration 43) but
+`wallet_cashback_expiry_days` setting is stored (migration 43b) but
 nothing computes or grants cashback yet, and nothing expires a credit
 — no cashback-granting trigger point or expiry job exists anywhere in
 this codebase to hook into.
@@ -2007,7 +2007,22 @@ automatically — it's admin-triggered only for now.
 
 # 29. PRODUCTION SECURITY HARDENING
 
-**Status: 🟡/🔴 PENDING**
+**Status: 🟡/🔴 PENDING — one gap closed 2026-09-12.**
+
+**2026-09-12:** `restaurant-login.php` and `restaurant-staff-login.php`
+had zero brute-force protection before this session (grepped both
+files first to confirm — plain `password_verify()`, nothing else).
+Fixed via migration 88 (`restaurants`/`restaurant_staff` gain
+`failed_login_attempts`/`locked_until`, new shared `login_attempts`
+table) and new `lib/login_throttle.php`, generalizing
+`admin_login_throttle.php`'s existing per-account-lockout +
+per-IP-throttle pattern (migration 51) over both tables. Not
+lint/build/live-DB verified (no PHP CLI in this sandbox) — only
+balance-checked and reasoned through by hand. See
+`PENDING_FEATURES_PRIORITY_2026-09-12.md` item #3 for full detail and
+what's still open (HMAC signing, SSL pinning, Play Integrity, rate
+limiting on the rest of the API surface, root/debugger detection, Maps
+key restriction).
 
 Before real public scale, verify and harden:
 
@@ -2164,7 +2179,7 @@ Do NOT randomly pick features.
 22. Restaurant bank details — 🟡 backend complete 2026-08-29 (migration 59 adds verification workflow: pending/verified/rejected + admin remarks + who/when; new restaurant-side `bank-details-get.php`/`bank-details-save.php`, self-submission always resets to pending; `admin/settlements.php` admin-entry now auto-verified + new verify/reject actions — doc 63). Android: `Models.kt`/`ApiService.kt`/strings wired, screen (`BankDetailsActivity`) not yet built. Not device-verified (no PHP CLI/live DB/Android SDK in this sandbox).
 23. Settlement/payout UI — 🟡 built (ledger statement + Pay Now + settlement history + screenshot upload, 2026-08-22/26), plus Today/Week/Month Payout Analytics card (Total Orders/Cash Collected/Online Collected/Commission/GST/Net Payable/Already Paid/Pending — doc 19 §6's full column list, doc 47) — not device-verified (no PHP CLI/live DB in this sandbox)
 24. Payment transaction architecture — 🟡 built 2026-08-23, not device-verified (`docs/23_Native_UPI_Payment_Gateway_Architecture_2026-08-23.md` — migration 40, `lib/payment/PaymentService.php` + rewritten `UpipeProvider.php` (native UPI-QR, manual-admin verification, no external gateway call), 3 customer APIs under `api/v1/orders/payment-upi-*.php`, `admin/payment-gateways.php` + `admin/payment-pending.php`. `record_paid_order_ledger_entries()` is now actually called — see the item-21 update below.) **Update (same day, follow-up session):** the Android payment screen (`UpiPaymentActivity.kt`) and its "Cancel and pay by COD" button turned out to already be written (contradicting the doc's own §A4 note that customer-app UI wasn't built yet — doc corrected). That button was found to be fake (toast only, never touched the backend) and is now real: new `backend/api/v1/orders/payment-switch-cod.php` (`POST /orders/{id}/payment/switch-to-cod`), reusing `orders/create.php`'s exact payment-restriction + COD-eligibility function pair so the same rules apply. See doc 23's new §A4b for the full detail. Still 🟡 not device/build-verified.
-25. Refund system — 🟡 built 2026-08-23, not device-verified (section 19 — migration 42, `lib/refunds.php`, `admin/refunds.php`; wired into `orders/cancel.php` + `restaurant/orders-reject.php`'s payment_status='paid' gap)
+25. Refund system — 🟡 built 2026-08-23, not device-verified (section 19 — migration 42b, `lib/refunds.php`, `admin/refunds.php`; wired into `orders/cancel.php` + `restaurant/orders-reject.php`'s payment_status='paid' gap)
 26. Wallet — 🔴 pending
 27. Reconciliation — 🟡 built 2026-08-30 (session 20, doc 76) — migration
     66 + `lib/reconciliation.php` (11 checks) + `admin/reconciliation.php`
@@ -2361,7 +2376,7 @@ this one left off:
 >    matches `cod_rules.php`'s reason codes.
 >
 > **B. Refund System (item 25) — new this session, needs:**
-> 5. Run migration 42 on a real DB (after 40/41 — it doesn't depend on
+> 5. Run migration 42b on a real DB (after 40/41 — it doesn't depend on
 >    them, but keep migrations in numeric order), fix any SQL errors
 >    that surface. Confirm the `refunds_view`/`refunds_manage` grant
 >    to Super Admin actually landed (`admin_role_permissions` join in
@@ -2396,10 +2411,10 @@ this one left off:
 >    — fold into A.2's Android Studio compile-check step.
 >
 > **C. Customer Wallet (item 26) — new this session, needs:**
-> 8. Run migration 43 on a real DB (after 40/41/42 — doesn't depend on
+> 8. Run migration 43b on a real DB (after 40/41/42 — doesn't depend on
 >    them, keep numeric order), fix any SQL errors. Confirm the
 >    `wallets_view`/`wallets_manage` grant to Super Admin landed (same
->    `admin_role_permissions` join pattern as migration 42's grant —
+>    `admin_role_permissions` join pattern as migration 42b's grant —
 >    this migration's is keyed off `refunds_manage` instead of
 >    `payment_providers_manage`, worth eyeballing that join condition
 >    specifically). Confirm the `orders.payment_method` and
@@ -3676,3 +3691,414 @@ limitation as everything else in Phases 1-7.
 **NEXT SESSION:** same as the Phase 7 entry above — real-environment
 verification is the only work left. No further build-order items
 remain in the Deep Plan.
+
+---
+
+## 2026-09-12 — App owner produced `PENDING_FEATURES_PRIORITY_2026-09-12.md`
+## after a full 159-doc + code cross-check; item #1 (`otp_length` 4-vs-6
+## mismatch) fixed this session.
+
+That doc itself is the authoritative "what's actually still open"
+reference from here forward — it explicitly cross-checked every claim
+in this file, `PENDING.md`, and `docs/Status.md` against real code and
+found stale entries in all three, so treat its P0/P1/P2 ordering as
+current truth over anything conflicting said earlier in this file.
+
+**First fix attempt was wrong, caught by the app owner mid-session:**
+standardized all five call sites (`customer/rider/restaurant-request-
+otp.php`, `payout-bank-details-request-otp.php`, `orders/create.php`)
+on `4`, on the assumption that the shared DB row already resolved to 4
+with zero live impact. App owner pointed out login OTP is 6 digits and
+the Restaurant/Rider apps error below 6. Checked the actual Android
+code: `OtpVerifyActivity` in both apps uses six hardcoded
+auto-advancing digit boxes (`otpDigit1..otpDigit6`) that block
+submission below 6 characters, and the Rider bank-details OTP dialog's
+`inputBankOtp` field has `maxLength="6"` — a 4-digit code would have
+locked users out of both login and bank-details verification. Reverted
+immediately.
+
+**Actual root cause:** login OTP and pickup OTP were reading the SAME
+`app_settings` key, `otp_length` — the code-level fallback differed
+(6 vs 4) but that's invisible today only because no DB row exists yet
+in production for that key; migration 85 seeds it to `4`, which would
+break every login/bank-OTP screen the instant that migration actually
+runs, since `get_setting()` resolves one value per key regardless of
+who's asking.
+
+**Real fix, this session:** split the key.
+- `login_otp_length` (new key, default 6) — now read by
+  `customer-request-otp.php`, `rider-request-otp.php`,
+  `restaurant-request-otp.php`, `payout-bank-details-request-otp.php`.
+- `otp_length` (unchanged, default 4) — stays pickup/delivery-only,
+  read only by `orders/create.php`, matching `01_schema.sql`'s
+  original intent ("Length of delivery OTP").
+- New `backend/sql/87_migration_login_otp_length_setting.sql` seeds
+  `login_otp_length` = 6 and corrects migration 85's now-stale
+  `otp_length` description via `UPDATE` — migration 85's own INSERT is
+  left untouched, no rewriting an already-shipped migration's history.
+
+**Lesson for next session, noted here since it's this file's job to
+carry that kind of thing forward:** a shared `app_settings` key with
+different per-call-site PHP fallbacks is a landmine — it looks
+harmless (nothing breaks) right up until someone actually seeds or
+sets that key, at which point every reader of it changes at once.
+Worth a quick grep (`get_setting('key_name'` across the whole repo)
+before ever assuming two call sites of the same setting key are meant
+to agree.
+
+**Verification:** static read-through + grep-confirmed check of the
+Android OTP-entry layouts/activities. No PHP CLI or MySQL in this
+sandbox — migration 87 has not been run against a real DB.
+
+---
+
+## 2026-09-12 (continued) — item #2 attempted: static structural pass, real verification confirmed still blocked
+
+Full detail in `docs/Status.md`'s matching entry. Short version: wrote
+a Python brace/paren/bracket/quote-balance checker (structural only,
+not real PHP grammar) and ran it across all 256 backend PHP files plus
+all 87 SQL migrations. 12 PHP files flagged — every one traced to an
+exact line and confirmed a false positive (apostrophes in HTML text,
+one JS regex character class), not a real bug. SQL migrations came
+back structurally clean, but surfaced one real non-false-positive
+issue: **migration numbers 42, 43, and 76 are each double-used (two
+files each), and 77 is skipped** — no table-level conflict within
+either pair, so not a corruption risk, but a real numbering gap that
+needs cleanup before an automated or manual by-number migration run.
+
+This does not move the needle on the actual blocker: no PHP CLI,
+MySQL, Docker, or network in this sandbox, confirmed directly this
+session. Every real-environment step in item #2 (run migrations for
+real, `php -l`, Gradle builds, live click-throughs) remains exactly as
+open as before — this pass only ruled out gross structural breakage
+and found one genuinely new bookkeeping issue.
+
+**NEXT:** `PENDING_FEATURES_PRIORITY_2026-09-12.md` item #2 — full
+build/device/live-DB verification pass. This is flagged in that doc as
+the single biggest risk on the platform right now: every session since
+roughly mid-August (Rider App, Cash Flow/ledger fixes, wallet
+withdrawal, rider payout batching, and more) has shipped on
+hand-checked syntax only, never a real compile or query. Scope: run
+every pending migration through 86 against the real DB in order;
+`php -l` (or a live request) against every touched file; a real Gradle
+build for Customer, Restaurant, and Rider; a live click-through of a
+COD order end-to-end, a UPI order end-to-end, and a rider through
+accept→pickup→deliver→settlement→refund; and
+`backfill-cod-payout-payable.php --dry-run` then for real. Item #3
+(security hardening — SSL pinning, HMAC signing, rate limiting, Play
+Integrity, root/debugger detection) and item #4 (rider fraud/abuse
+controls — impossible-speed detection, coordinate-jump detection,
+stale-GPS detection, idempotency on order-state endpoints) are next
+after that, per the doc's stated ordering.
+
+---
+
+## 2026-09-16 — Item #19 (Customer app Search: history + Discover
+## pre-search state) — DONE. Android-only, no backend changes. Full
+## detail in `docs/153_Handover_2026-09-16_Item19_SearchHistory_
+## DiscoverPanel_Built.md`.
+
+New `SearchHistoryManager.kt` (SharedPreferences, same pattern as
+`VegModeManager`) + a new `discoverPanel` overlay in `activity_home.xml`
+shown on empty-focused search (Recent Searches chips, Popular Cuisines
+chips reusing the existing category list, Trending Near You reusing
+`home/popular-items.php`/`PopularItemsAdapter` verbatim — no new
+backend endpoint needed for any of it). `PENDING_FEATURES_PRIORITY_
+2026-09-12.md` item #19 marked DONE.
+
+**Not build/device-verified** — same standing sandbox limitation (no
+Android SDK here). Static checks only (brace/bracket balance, XML
+well-formedness, 8-way binding-id cross-check) — see the handover doc's
+own verification section for the full not-yet-done device checklist.
+
+**NEXT SESSION:** item #20 (Restaurant menu two-way category
+chip/scroll sync), #21 (Admin category icon upload/picker), or #22
+(Restaurant app menu item bestseller/spicy/kids-choice/discount toggles)
+— all independent, see `PENDING_FEATURES_PRIORITY_2026-09-12.md` for
+full detail on each.
+
+---
+
+## 2026-09-16 — Item #21 (Admin panel category icon upload + picker) —
+## DONE. Full detail in `docs/154_Handover_2026-09-16_Item21_
+## CategoryIconUpload_Picker_Built.md`.
+
+`backend/admin/categories.php` now offers three mutually-exclusive icon
+inputs (13-icon bundled curated SVG picker, real file upload —
+finfo-sniffed JPG/PNG/WEBP/SVG, 2MB cap, same pattern as `expenses.php`'s
+receipt upload — or the original pasted-URL field), plus a "Remove icon"
+checkbox. No schema change, same `icon_url` column either way.
+
+**Found and fixed a real latent bug while building this**: customer
+app's `FoodCategoryAdapter.kt` was passing `icon_url` straight to Coil
+with no base-URL resolution — worked by accident only because every
+category icon so far has been a pasted absolute URL. A relative upload
+path (which this item introduces) would have silently failed to load —
+same bug class `PromoBannerAdapter.kt` was already fixed for. Fixed the
+same way. `PENDING_FEATURES_PRIORITY_2026-09-12.md` item #21 marked
+DONE.
+
+**Not build/device-verified** — same standing sandbox limitation (no
+PHP/MySQL/Android SDK here). Static checks only (brace/bracket balance,
+PHP tag-count cross-check, full manual read-through) — see the handover
+doc's own verification section for the full not-yet-done live-check
+list.
+
+**NEXT SESSION:** item #20 (Restaurant menu two-way category
+chip/scroll sync) or #22 (Restaurant app menu item bestseller/spicy/
+kids-choice/discount toggles) — both independent, see
+`PENDING_FEATURES_PRIORITY_2026-09-12.md` for full detail on each.
+
+---
+
+## 2026-09-19 — Item #22 investigation: this doc's own premise was wrong, paused for an app-owner decision (no code written)
+
+Started item #22 (restaurant app bestseller/spicy/kids-choice/discount
+toggles) per doc 154's "next up" note. `PENDING_FEATURES_PRIORITY_
+2026-09-12.md` claimed the backend already accepted these 4 fields and
+only the Android UI was missing — checked before coding, and that's
+false: `menu-items-create.php`'s own docblock says these fields
+"aren't settable here," the INSERT hardcodes 0/0/0, and
+`menu-items-update.php` has no handling for any of the 4 keys at all.
+Neither is modeled as settable in `Models.kt` either.
+
+**Bigger finding:** `crons/auto-update-bestseller-discount.php` — the
+only thing that writes these 4 columns today — is a documented demo/
+test placeholder that resets all 4 to 0 and randomly reassigns them
+on every run. Adding restaurant-side manual controls without touching
+this cron means the next cron run silently wipes every restaurant's
+manual choice. This is a real design conflict, not just missing UI —
+needs an app-owner decision (keep the cron and exclude manually-set
+items from it, or retire its per-item steps once real controls ship)
+before any code is written. Full detail and the corrected item #22
+write-up: `PENDING_FEATURES_PRIORITY_2026-09-12.md` item #22, and
+`docs/155_Handover_2026-09-19_Item22_BackendClaimWasWrong_PausedForDecision.md`.
+
+**NEXT SESSION (once the app owner answers the cron question):**
+implement item #22 per the corrected scope in the priority doc, or —
+if the app owner would rather skip it for now — move to item #20
+(Restaurant menu two-way category chip/scroll sync), the only other
+fully-independent item left in the batch.
+
+---
+
+## 2026-09-19 (continued, same day) — Item #22 built: bestseller/spicy/
+## kids-choice/discount controls, cron conflict resolved
+
+App owner's decision on doc 155's open question: **retire the demo
+cron's per-item steps now that real controls are shipping.** Built
+same session — full detail in `docs/156_Handover_2026-09-19_Item22_
+BestsellerSpicyKidsDiscountControls_Built.md`.
+
+Short version: `menu-items-create.php`/`menu-items-update.php` now
+accept and persist `is_bestseller`/`is_spicy`/`is_kids_choice`/
+`discount_percent` (discount clamped 0-90). `Models.kt` gained these on
+the create/update bodies, plus `isSpicy`/`isKidsChoice` on the read
+`MenuItem` model (didn't exist there at all before).
+`MenuFragment.kt`'s add/edit dialog gained 3 switches + 1 discount
+field, pre-filled on edit. `auto-update-bestseller-discount.php`'s
+per-item steps (bestseller ranking, discount, spicy, kids-choice) were
+deleted entirely; its offer-seeding and restaurant-tag steps were kept
+(both additive, no conflict). `PENDING_FEATURES_PRIORITY_2026-09-12.md`
+item #22 marked DONE.
+
+**Not build/device-verified** — same standing sandbox limitation (no
+PHP/MySQL/Android SDK/Gradle here). Static checks only (brace/bracket
+balance, PHP tag-count cross-check, XML well-formedness, view-ID
+cross-check against the layout, Gson-null-handling check) — see the
+handover doc's own verification section for the full not-yet-done
+live-check list.
+
+**NEXT SESSION:** item #20 (Restaurant menu two-way category
+chip/scroll sync) — the only item left in this batch with no
+dependency on anything built so far.
+
+---
+
+## 2026-09-19 (continued, same day) — Offer-strip seeding also removed
+## from the cron, per app owner's follow-up
+
+After item #22's build, app owner asked what the cron's offer-seeding
+step actually did — it inserted fake "60% OFF up to ₹120"-style
+placeholder text (no real discount behind it) into `restaurant_offers`
+for any restaurant with zero rows there, purely to make a cosmetic strip
+on the restaurant page show something. Confirmed no admin/restaurant
+screen writes real content into that table — this cron was the only
+thing that ever did. Decision: remove the seeding rather than keep
+showing fake text indefinitely; the strip now stays empty until a real
+control exists for it. Confirmed this is unrelated to the actual
+working coupon-based offers engine (`offers-create.php`/`-list.php`/
+`-update.php`, writes to the separate `promo_offers` table) — untouched.
+
+`auto-update-bestseller-discount.php` rewritten again — only the
+"Frequently reordered"/"No packaging charges" restaurant-tags step
+remains (renumbered Step 1). Docblock rewritten to document both
+retirements. Filename kept as-is (not renamed) so any existing external
+pinger/bookmark hitting this URL doesn't break.
+
+`PENDING_FEATURES_PRIORITY_2026-09-12.md` item #22 write-up updated
+with this follow-up.
+
+**NEXT SESSION:** item #20 (Restaurant menu two-way category
+chip/scroll sync) — the only item left in this batch with no
+dependency on anything built so far.
+
+---
+
+## 2026-09-19 (continued, same day) — Item #27: real restaurant offers
+## now feed the customer-facing offer strip, animated ticker for
+## multiple offers
+
+Third piece of today's item #22 thread. After the demo cron's fake
+offer-strip text was retired (previous entry), app owner asked to make
+a restaurant's own real, created offers show there instead, with a
+proper animation cycling through them when there's more than one. Full
+detail: `docs/158_Handover_2026-09-19_Item27_RealOfferStripAnimatedTicker_Built.md`
+(and `docs/157_Handover_2026-09-19_OfferStripSeedingRemoved.md` for the
+offer-seeding retirement this built on top of).
+
+Short version: new `get_offer_strip_for_restaurant()` in
+`lib/offers.php` reads real `promo_offers` (date/time/customer eligible,
+including `free_delivery`/`coupon_based` unlike the item-badge path),
+called from `menu.php` in place of the retired `restaurant_offers`
+table query — same `{id, title, description}` response shape, zero
+breaking changes downstream. Added a `free_delivery` case to
+`offer_badge_label()` (previously unreached). Customer app: new
+`OfferStripCarouselView` (TextSwitcher + fade/slide ticker animation,
+same lifecycle/interval convention as `RestaurantBannerCarouselView`)
+replaces the old static "N offers" TextView in
+`activity_restaurant_detail.xml`; `RestaurantDetailActivity.kt` now
+feeds it each offer's own title/description line.
+`PENDING_FEATURES_PRIORITY_2026-09-12.md` — new item #27, marked DONE.
+
+**Not build/device-verified** — same standing sandbox limitation.
+`OffersBottomSheetFragment` (the full-list view the strip opens on tap)
+was NOT opened/re-checked this session — untouched, shape-compatible,
+but worth a real look next time something touches that fragment.
+
+**NEXT SESSION:** item #20 (Restaurant menu two-way category
+chip/scroll sync) — the only item left in the original batch with no
+dependency on anything built across today's sessions.
+
+---
+
+## 2026-09-19 (continued, same day) — Item #28: "No packaging charges"
+## tag made real (restaurant-controlled), replacing random cron
+## assignment
+
+Fourth piece of today's item #22 thread. Checked before building: the
+platform's packing charge (`packing_charge_flat`) is a single
+platform-wide setting, applied identically to every restaurant — no
+per-restaurant packaging-fee concept existed anywhere, so the
+`no_packaging_charges` tag had nothing real to attach to. App owner
+picked the bigger of two offered options: a restaurant can now decide
+whether it absorbs the platform's packing charge itself instead of
+passing it to its own customers. Full detail:
+`docs/159_Handover_2026-09-19_Item28_RealPackagingWaiverTag_Built.md`.
+
+Short version: migration 95 adds `restaurants.waives_packing_charge`
+(default 0, no restaurant's checkout changes on its own).
+`lib/orders.php`'s `price_cart()` zeroes `packing_charge` when set —
+the one, single computation site for this fee, confirmed by grep.
+`profile-update.php` accepts the new field and, cleverly, keeps it in
+sync by writing/removing the restaurant's own `restaurant_tag_map` row
+for `no_packaging_charges` — meaning **zero changes needed** to any of
+the 4 real tag-read sites (`list.php`, `menu.php`, `search.php`,
+`category-items.php`), since they already just JOIN that table however
+the mapping got there. Restaurant app: new switch in Edit Profile
+("Free packaging for customers"). Customer app: **no changes at all** —
+existing tag-chip rendering is already generic.
+`PENDING_FEATURES_PRIORITY_2026-09-12.md` — new item #28, marked DONE.
+
+`frequently_reordered` (the cron's other remaining random tag) was
+explicitly NOT touched — only packaging was asked about this round.
+
+**Not build/device-verified** — same standing sandbox limitation all
+four of today's sessions have had (no PHP/MySQL/Android SDK/Gradle
+here).
+
+**NEXT SESSION:** item #20 (Restaurant menu two-way category
+chip/scroll sync) — the only item left in the original batch with no
+dependency on anything built across today's four sessions.
+
+---
+
+## 2026-09-20 — Item #20: Restaurant menu two-way category chip/scroll sync
+## built (Customer app only)
+
+Picked up per the "NEXT SESSION" line of the last four 2026-09-19 entries.
+Full detail: `docs/160_Handover_2026-09-20_Item20_MenuCategoryChipScrollSync_Built.md`.
+
+Reading `activity_restaurant_detail.xml` before coding surfaced two things
+the priority doc didn't say, either of which would have made a listener-only
+fix silently useless: the chip row sits INSIDE the `NestedScrollView` (so it
+scrolls off-screen and a highlight on it is invisible), and `isChecked` had
+no visible look at all (flat `surface` background forced over Material's
+checked tint + identical stroke on every chip).
+
+Short version: 3 new checked-state color selectors
+(`chip_bg/text/stroke_menu_tab.xml`, built only from existing colors); a
+pinned duplicate chip row in the layout (`categoryTabsPinnedScroll`,
+gone by default, sibling drawn over the scroller); in
+`RestaurantDetailActivity.kt` a single `setActiveCategory()` that every path
+(chip tap, Menu-FAB pick, scroll) funnels through, a cached
+`categoryOffsets` array + binary search so the scroll listener never touches
+views per frame, `centerChipInRow()` to keep the active chip on screen, and
+a mute (`isProgrammaticJump`, 350ms settle) so a tap-triggered smooth scroll
+doesn't flicker the highlight through intermediate categories. Listener
+registered once in `onCreate`. Tap->scroll->listener arithmetic was
+simulated (incl. tiny-category and near-boundary edge cases), not just
+eyeballed: a tapped chip always resolves to itself.
+
+Chip *reorderability* (the priority doc's open question) was NOT asked and
+NOT built; order stays `sort_order`-driven server-side.
+
+**Not build/device-verified** — same standing sandbox limitation. In
+particular `Chip.chipBackgroundColor`/`chipStrokeColor`/`isCheckedIconVisible`
+as Kotlin property syntax against Material 1.11.0 is believed right but has
+not been compiled; `CATEGORY_PROBE_SLOP_PX` (24) and `JUMP_SETTLE_MS` (350)
+are chosen values, not measured ones.
+
+**NEXT SESSION:** the original batch has no remaining no-dependency items.
+Open threads, none started: item #18 part 2 (cart upsell on the item-detail
+page, deferred by owner), the `frequently_reordered` tag (still
+cron-randomised), #16/#23/#24/#25 (each needs an owner decision), #26, and —
+still the biggest platform risk — #2, real build/device/live-DB
+verification.
+
+---
+
+## 2026-09-20 (continued, same day) — Item #18 part 2: item-detail-page
+## upsell row built (Customer app only)
+
+After docs/160 the original batch had no no-dependency items left; this was
+the only remaining thread that was fully specced and needed no owner decision
+(docs/152 deferred it by the owner's own choice, noting endpoint + model were
+reusable as-is). Full detail:
+`docs/161_Handover_2026-09-20_Item18Part2_ItemDetailUpsellRow_Built.md`.
+
+Short version: `fragment_item_detail.xml` gets the same "Add more from this
+restaurant" row as the cart sheet (reusing `suggested-items.php`,
+`CartSuggestionAdapter`, `item_cart_suggestion.xml` unchanged), below the qty
+stepper inside the scroll content. Differs from the cart placement: excludes
+the VIEWED dish too, and tapping "+" adds to the cart WITHOUT dismissing the
+sheet or disturbing in-progress add-ons/qty/note, then drops the suggestion
+from the row locally.
+
+Two real bugs caught before shipping: (1) `tools:` namespace not declared on
+that layout's root -> would have failed the build (caught by the XML
+well-formedness check failing); (2) every host's `onAdded` refreshes only the
+dish that opened the sheet, so a suggestion would have left its own ADD button
+on the menu behind the sheet stuck on ADD -> added opt-in
+`onOtherItemAdded(itemId)` on the fragment, wired in `RestaurantDetailActivity`
+(the one host that can refresh an arbitrary row by id). Home/Search/Offers
+don't set it: cosmetic lag on a card behind the sheet until its next rebind,
+self-correcting, cart data correct.
+
+**Not build/device-verified** — same standing sandbox limitation.
+
+**NEXT SESSION:** nothing left that's both fully specced and decision-free.
+Open: #2 (real build/device/live-DB verification — docs/160 + docs/161 each
+carry a device checklist to run together), `frequently_reordered` tag, #25
+dark mode (mechanical but large), and #16/#23/#24/#26 (each needs an owner
+decision first).

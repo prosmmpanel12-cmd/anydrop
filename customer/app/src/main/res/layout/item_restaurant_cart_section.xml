@@ -70,6 +70,46 @@
             android:layout_marginTop="8dp"
             android:nestedScrollingEnabled="false" />
 
+        <!-- Item #18 (cart upsell, 2026-09-16) — "add more from this
+             restaurant" row, restaurants/suggested-items.php. GONE by
+             default; RestaurantCartAdapter shows it only once the
+             suggestions call actually returns items (a restaurant with
+             no bestseller/recommended items, or a slow/failed network
+             call, just means this row never appears — no empty-state
+             placeholder, since a checkout sheet is the wrong place to
+             show an error for a "nice to have" row). Placed above the
+             divider/total, matching the priority doc's own suggested
+             spot — below the item list, before the checkout summary. -->
+        <LinearLayout
+            android:id="@+id/sectionSuggestionsContainer"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:orientation="vertical"
+            android:visibility="gone"
+            tools:visibility="visible">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="@string/cart_suggestions_heading"
+                android:textSize="12sp"
+                android:textStyle="bold"
+                android:textColor="@color/text_secondary" />
+
+            <androidx.recyclerview.widget.RecyclerView
+                android:id="@+id/sectionSuggestionsList"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:clipToPadding="false"
+                android:paddingEnd="8dp"
+                android:orientation="horizontal"
+                android:nestedScrollingEnabled="false"
+                tools:listitem="@layout/item_cart_suggestion" />
+
+        </LinearLayout>
+
         <View
             android:layout_width="match_parent"
             android:layout_height="1dp"

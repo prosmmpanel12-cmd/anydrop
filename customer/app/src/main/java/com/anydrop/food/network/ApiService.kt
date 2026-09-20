@@ -51,6 +51,20 @@ interface ApiService {
         @Query("lng") lng: Double? = null
     ): Response<ApiResponse<MenuResponse>>
 
+    // Item #18 (cart upsell, 2026-09-16) — restaurant-scoped bestseller/
+    // recommended items for the cart sheet's "add more from this
+    // restaurant" row. [exclude] is a comma-joined string of menu_item
+    // ids already in that restaurant's cart (see
+    // RestaurantCartAdapter.kt) — same "client tells the server what to
+    // filter" shape as every other client-composed filter param in this
+    // service (e.g. restaurant ids on offers-browse.php).
+    @GET("restaurants/suggested-items.php")
+    suspend fun getSuggestedItems(
+        @Query("id") restaurantId: Int,
+        @Query("exclude") exclude: String? = null,
+        @Query("limit") limit: Int = 6
+    ): Response<ApiResponse<SuggestedItemsResult>>
+
     @GET("search/search.php")
     suspend fun search(
         @Query("q") query: String,
@@ -126,14 +140,8 @@ interface ApiService {
         @Body body: ChangeOrderAddressBody
     ): Response<ApiResponse<OrderDetailResult>>
 
-    /** Delivery OTP Resend (2026-09-11) — re-sends the existing
-     *  delivery_otp (no new code generated) via notification + email.
-     *  Only legal while delivery_otp exists and the order is at
-     *  rider_assigned/out_for_delivery, matching orders/track.php's own
-     *  reveal condition; 429 resend_cooldown with retry_after_seconds
-     *  in data inside the 30s window — see that endpoint's own kdoc. */
-    @POST("customer/delivery-otp-resend.php")
-    suspend fun resendDeliveryOtp(@Query("id") orderId: Int): Response<ApiResponse<ResendOtpResult>>
+    // (Delivery OTP resend removed 2026-09-12 — customer/delivery-otp-
+    // resend.php no longer exists; resend is rider-triggered only now.)
 
     // ---- Native UPI Payment Gateway (doc 23, 2026-08-23) ----
     // Hits the .php files directly, same convention as every other
@@ -316,4 +324,25 @@ interface ApiService {
 
     @POST("customer/fcm-token-update.php")
     suspend fun updateFcmToken(@Body body: FcmTokenBody): Response<ApiResponse<FcmTokenResult>>
+
+    // ---- Support Ticket System, Customer entry point
+    // (PENDING_FEATURES_PRIORITY_2026-09-12.md item #5) ----
+
+    @GET("customer/support-tickets.php")
+    suspend fun getSupportTickets(): Response<ApiResponse<SupportTicketListResult>>
+
+    @POST("customer/support-tickets.php")
+    suspend fun raiseSupportTicket(@Body body: RaiseTicketBody): Response<ApiResponse<RaiseTicketResult>>
+
+    @GET("customer/support-ticket-detail.php")
+    suspend fun getSupportTicketDetail(@Query("ticket_id") ticketId: Int): Response<ApiResponse<SupportTicketDetailResult>>
+
+    @POST("customer/support-ticket-detail.php")
+    suspend fun replySupportTicket(@Body body: ReplyTicketBody): Response<ApiResponse<ReplyTicketResult>>
+
+    // ---- In-app Broadcast Popup (PENDING_FEATURES_PRIORITY_2026-09-12.md
+    // item #6) ----
+
+    @GET("customer/broadcast-latest.php")
+    suspend fun getLatestBroadcast(): Response<ApiResponse<BroadcastLatestResult>>
 }

@@ -346,7 +346,7 @@ if (!function_exists('approve_rider_payout_request')) {
 
 if (!function_exists('mark_rider_payout_request_processing')) {
     /**
-     * App-owner ask, 2026-09-09 (migration 76): $screenshotUrl and
+     * App-owner ask, 2026-09-09 (migration 76b): $screenshotUrl and
      * $batchId are new optional params, both default null so any
      * existing single-row call site keeps working unchanged.
      * $screenshotUrl mirrors settlements.php's optional transfer-proof
@@ -473,7 +473,7 @@ if (!function_exists('generate_rider_payout_batch_id')) {
      * App-owner ask, 2026-09-09: monthly batch pay. A batch id is just
      * a human-scannable grouping tag stamped onto every request the
      * admin processes together in one "Batch Process" submission — see
-     * migration 76's kdoc for why this is NOT a shared payout
+     * migration 76b's kdoc for why this is NOT a shared payout
      * reference (each request keeps its own UTR/reference).
      */
     function generate_rider_payout_batch_id(): string

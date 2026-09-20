@@ -44,6 +44,22 @@ class RestaurantDetailActivity : AppCompatActivity() {
         // computed by the list endpoints against the customer's location), so Home still passes
         // it through as an extra when available; everything else self-fetches via getMenu().
         const val EXTRA_ETA_MINUTES = "extra_eta_minutes"
+
+        // Item #20 — scroll-sync tuning.
+        //
+        // Pixels of slack added when deciding which category header is "at the
+        // top". Without it a header sitting exactly on the boundary flickers
+        // between two categories from sub-pixel rounding; with it, a category
+        // becomes current as its header nears the top rather than only once
+        // fully past.
+        private const val CATEGORY_PROBE_SLOP_PX = 24
+
+        // How long after the LAST scroll movement of a chip-tap/Menu-button
+        // smooth scroll the scroll listener stays muted (see
+        // isProgrammaticJump). Longer than a frame gap so the mute isn't
+        // released mid-animation, short enough that a real user drag right
+        // after the jump is picked up promptly.
+        private const val JUMP_SETTLE_MS = 350L
     }
 
     private lateinit var binding: ActivityRestaurantDetailBinding
@@ -57,6 +73,30 @@ class RestaurantDetailActivity : AppCompatActivity() {
     // tab bar and the floating Menu jump button's popup list (§2.5) so the
     // two "jump to category" entry points always stay in sync.
     private var categoryPositions: List<Pair<String, Int>> = emptyList()
+
+    // Item #20 — two-way category chip/scroll sync.
+    //
+    // Y offset (in scrollContainer's own content coordinates, i.e. the same
+    // space as scrollY) of each category's header row, parallel to
+    // categoryPositions. Measured once after each menu (re)bind by
+    // measureCategoryOffsets() instead of asking RecyclerView for a
+    // ViewHolder on every scroll event — the scroll listener fires every
+    // frame during a fling, so it must stay a cheap array lookup.
+    private var categoryOffsets: IntArray = IntArray(0)
+
+    // Index (into categoryPositions) of the category the chips currently
+    // show as active. Single source of truth for BOTH chip rows (the
+    // in-flow one and the pinned one) — everything that changes the active
+    // chip goes through setActiveCategory().
+    private var activeCategoryIndex: Int = 0
+
+    // While a chip-tap / Menu-button jump's smooth scroll is animating, the
+    // scroll listener would otherwise re-derive the "current" category from
+    // every intermediate frame and make the highlight flicker through each
+    // category it flies past. Set true when a jump starts; the listener
+    // ignores scroll events until the scroll settles on the target.
+    private var isProgrammaticJump: Boolean = false
+    private val jumpSettleRunnable = Runnable { isProgrammaticJump = false }
 
     // features.md §1 — the veg-mode-filtered categories as fetched, kept
     // separately from whatever's currently bound to the adapter so
@@ -136,11 +176,33 @@ class RestaurantDetailActivity : AppCompatActivity() {
                     updateCartButton()
                 }
                 sheet.onSaveStateChanged = { newState -> adapter.setSavedState(item.id, newState) }
+                // Item #18 part 2 — a suggestion added from inside the sheet is a
+                // DIFFERENT dish from `item`; refresh its own row on this menu so
+                // its ADD button flips to a stepper (onAdded above only knows
+                // about `item`).
+                sheet.onOtherItemAdded = { otherId -> adapter.refreshCartUi(otherId) }
                 sheet.show(supportFragmentManager, "item_detail")
             }
         ) { updateCartButton() }
         binding.menuList.layoutManager = LinearLayoutManager(this)
         binding.menuList.adapter = adapter
+
+        // Item #20 — scroll-to-highlight. Registered once here (not in
+        // buildCategoryTabs(), which runs on every menu load/filter change and
+        // would stack a new listener each time). onMenuScrolled() itself
+        // no-ops when there's <=1 category, so this is safe to leave attached.
+        binding.scrollContainer.setOnScrollChangeListener(
+            androidx.core.widget.NestedScrollView.OnScrollChangeListener { _, _, scrollY, _, _ ->
+                // An in-flight chip-tap/Menu-button jump re-arms its own
+                // release timer on every movement, so the mute lasts for the
+                // whole animation and ends shortly after the last frame.
+                if (isProgrammaticJump) {
+                    binding.scrollContainer.removeCallbacks(jumpSettleRunnable)
+                    binding.scrollContainer.postDelayed(jumpSettleRunnable, JUMP_SETTLE_MS)
+                }
+                onMenuScrolled(scrollY)
+            }
+        )
 
         binding.btnViewCart.setOnClickListener {
             // Bug fix (2026-08-10) — same stale-badge issue as Home's cart
@@ -376,9 +438,15 @@ class RestaurantDetailActivity : AppCompatActivity() {
      * (restaurant-owner-defined, already ordered by sort_order server-side — no backend
      * change needed). Tapping a chip jumps the scroll position to that category's header row.
      * Hidden when there's only one non-empty category, since there's nothing to jump between.
+     *
+     * Item #20: builds TWO identical chip rows — the in-flow one inside the scroll content
+     * and a pinned copy that takes over once the in-flow one scrolls away — and keeps them
+     * in lockstep via [setActiveCategory]. Scrolling the menu now also drives which chip is
+     * highlighted (see [onMenuScrolled]), not just the reverse.
      */
     private fun buildCategoryTabs(categories: List<com.anydrop.food.network.MenuCategory>) {
         binding.categoryTabsGroup.removeAllViews()
+        binding.categoryTabsPinnedGroup.removeAllViews()
         var rowPosition = 0
         val positions = mutableListOf<Pair<String, Int>>()
         categories.forEach { category ->
@@ -388,9 +456,12 @@ class RestaurantDetailActivity : AppCompatActivity() {
             }
         }
         categoryPositions = positions
+        categoryOffsets = IntArray(0)
+        activeCategoryIndex = 0
 
         if (positions.size <= 1) {
             binding.categoryTabsScroll.visibility = android.view.View.GONE
+            binding.categoryTabsPinnedScroll.visibility = android.view.View.GONE
             binding.btnMenuJump.visibility = android.view.View.GONE
             return
         }
@@ -398,26 +469,190 @@ class RestaurantDetailActivity : AppCompatActivity() {
         binding.categoryTabsScroll.visibility = android.view.View.VISIBLE
         binding.btnMenuJump.visibility = android.view.View.VISIBLE
         binding.btnMenuJump.setOnClickListener { showCategoryJumpMenu() }
-        positions.forEachIndexed { index, (name, headerPosition) ->
-            val chip = Chip(this).apply {
-                text = name
-                isCheckable = true
-                isChecked = index == 0
-                isClickable = true
-                textSize = 13f
-                setChipBackgroundColorResource(R.color.surface)
-                setTextColor(getColor(R.color.text_primary))
-                chipStrokeWidth = 1.5f
-                setChipStrokeColorResource(R.color.anydrop_primary)
-                setOnClickListener {
-                    binding.categoryTabsGroup.children.forEach { view ->
-                        (view as? Chip)?.isChecked = (view === it)
-                    }
-                    jumpToCategory(headerPosition)
-                }
-            }
-            binding.categoryTabsGroup.addView(chip)
+        positions.forEachIndexed { index, (name, _) ->
+            binding.categoryTabsGroup.addView(makeCategoryChip(name, index))
+            binding.categoryTabsPinnedGroup.addView(makeCategoryChip(name, index))
         }
+        setActiveCategory(0, scrollChipIntoView = false)
+
+        // Header rows only exist as laid-out views after the adapter's submit()
+        // has been measured, so offsets can't be read synchronously here.
+        // Posting to menuList runs after that layout pass (same reason
+        // jumpToCategory() posts).
+        binding.menuList.post { measureCategoryOffsets() }
+    }
+
+    /**
+     * One category chip, used for both the in-flow and the pinned row. Styled
+     * from state-list resources (chip_*_menu_tab) so the checked look is real —
+     * the previous flat-color styling left "checked" visually indistinguishable
+     * from unchecked, invisible for tap-to-jump but fatal for scroll-to-highlight.
+     */
+    private fun makeCategoryChip(name: String, index: Int): Chip {
+        return Chip(this).apply {
+            text = name
+            isCheckable = true
+            isClickable = true
+            // Checked chips must stay checked when re-tapped (a category chip is
+            // "you are here", not a toggle) — see the click handler below, which
+            // drives state exclusively through setActiveCategory().
+            isCheckedIconVisible = false
+            textSize = 13f
+            chipBackgroundColor = androidx.core.content.ContextCompat.getColorStateList(
+                this@RestaurantDetailActivity, R.color.chip_bg_menu_tab
+            )
+            setTextColor(
+                androidx.core.content.ContextCompat.getColorStateList(
+                    this@RestaurantDetailActivity, R.color.chip_text_menu_tab
+                )
+            )
+            chipStrokeColor = androidx.core.content.ContextCompat.getColorStateList(
+                this@RestaurantDetailActivity, R.color.chip_stroke_menu_tab
+            )
+            chipStrokeWidth = 1.5f
+            setOnClickListener {
+                setActiveCategory(index, scrollChipIntoView = true)
+                jumpToCategory(categoryPositions[index].second)
+            }
+        }
+    }
+
+    /**
+     * The one place the active category chip changes — chip tap, Menu-button
+     * pick, and the scroll listener all funnel through here, so both chip rows
+     * and [activeCategoryIndex] can never disagree.
+     *
+     * [scrollChipIntoView]: also slide the chip row horizontally so the newly
+     * active chip is on screen. Without this, scrolling the menu down to the
+     * 8th category would highlight a chip that's off the right edge of the
+     * screen where nobody can see it.
+     */
+    private fun setActiveCategory(index: Int, scrollChipIntoView: Boolean) {
+        if (index !in categoryPositions.indices) return
+        activeCategoryIndex = index
+        listOf(binding.categoryTabsGroup, binding.categoryTabsPinnedGroup).forEach { group ->
+            group.children.forEachIndexed { i, view ->
+                (view as? Chip)?.isChecked = (i == index)
+            }
+        }
+        if (scrollChipIntoView) {
+            // Move BOTH rows, not just whichever is on screen: the in-flow row is
+            // off-screen while the pinned one shows and vice versa, and the hidden
+            // one must already be in the right place when it swaps in, otherwise
+            // the highlighted chip would jump into view at the wrong scroll offset.
+            centerChipInRow(binding.categoryTabsScroll, binding.categoryTabsGroup, index)
+            centerChipInRow(binding.categoryTabsPinnedScroll, binding.categoryTabsPinnedGroup, index)
+        }
+    }
+
+    /** Smooth-scrolls [row] horizontally so chip [index] of [group] sits centred. */
+    private fun centerChipInRow(
+        row: android.widget.HorizontalScrollView,
+        group: com.google.android.material.chip.ChipGroup,
+        index: Int
+    ) {
+        val chip = group.getChildAt(index) ?: return
+        row.post {
+            // chip.left is relative to the ChipGroup, which itself has a start
+            // margin inside the HorizontalScrollView's content — account for it
+            // so "centred" means centred on screen, not centred in the group.
+            val groupOffset = (group.layoutParams as? android.view.ViewGroup.MarginLayoutParams)?.marginStart ?: 0
+            val chipCenter = groupOffset + chip.left + chip.width / 2
+            val target = (chipCenter - row.width / 2).coerceAtLeast(0)
+            row.smoothScrollTo(target, 0)
+        }
+    }
+
+    /**
+     * Caches each category header's Y offset in [scrollContainer]'s content
+     * coordinate space (the same space as its scrollY), so [onMenuScrolled]
+     * can do a plain binary search on scroll instead of touching views.
+     *
+     * Reads real header ViewHolders — safe because menuList is
+     * nestedScrollingEnabled=false inside a NestedScrollView, so it lays out
+     * every row up front (see the same note on jumpToCategory()).
+     */
+    private fun measureCategoryOffsets() {
+        if (categoryPositions.size <= 1) return
+        val scrollLocation = IntArray(2)
+        binding.scrollContainer.getLocationInWindow(scrollLocation)
+        val offsets = IntArray(categoryPositions.size)
+        val loc = IntArray(2)
+        for ((i, pair) in categoryPositions.withIndex()) {
+            val header = binding.menuList.findViewHolderForAdapterPosition(pair.second)?.itemView
+            if (header == null) {
+                // A header wasn't laid out yet (shouldn't happen given the
+                // note above, but a silent half-measured array would make the
+                // highlight land on the wrong chip). Bail out and leave the
+                // listener inert; the next rebind re-measures.
+                categoryOffsets = IntArray(0)
+                return
+            }
+            header.getLocationInWindow(loc)
+            offsets[i] = binding.scrollContainer.scrollY + (loc[1] - scrollLocation[1])
+        }
+        categoryOffsets = offsets
+        // Fresh measurements may change which category is current (e.g. a
+        // filter just removed the first category) — re-derive immediately.
+        onMenuScrolled(binding.scrollContainer.scrollY)
+    }
+
+    /**
+     * Scroll listener body. Two jobs:
+     *
+     * 1. Show the pinned chip row once the in-flow one has scrolled out of
+     *    view, hide it again when it's back.
+     * 2. Highlight the chip of whichever category header is the last one at or
+     *    above the top of the visible menu area.
+     */
+    private fun onMenuScrolled(scrollY: Int) {
+        if (categoryPositions.size <= 1) return
+
+        // In-flow row's bottom edge, in scrollContainer content coordinates.
+        // Once scrollY passes it, the in-flow row is fully off-screen.
+        val inFlowBottom = binding.categoryTabsScroll.top + binding.categoryTabsScroll.height
+        val shouldPin = scrollY >= inFlowBottom
+        val pinned = binding.categoryTabsPinnedScroll
+        val newVisibility = if (shouldPin) android.view.View.VISIBLE else android.view.View.GONE
+        if (pinned.visibility != newVisibility) pinned.visibility = newVisibility
+
+        // A chip-tap/Menu-button jump has already set the right chip; don't let
+        // the in-between frames of its smooth scroll override it.
+        if (isProgrammaticJump) return
+        if (categoryOffsets.size != categoryPositions.size) return
+
+        // The pinned row covers the top of the visible area once shown, so
+        // "the header at the top" really means the header just below it.
+        // Adding its height (only when pinned) makes a category count as
+        // current the moment its header slides under the pinned row, rather
+        // than one row too late.
+        val probe = scrollY + (if (shouldPin) pinnedRowHeight() else 0) + CATEGORY_PROBE_SLOP_PX
+        val index = currentCategoryIndexFor(probe)
+        if (index != activeCategoryIndex) {
+            setActiveCategory(index, scrollChipIntoView = true)
+        }
+    }
+
+    /**
+     * Index of the last category whose header offset is <= [probeY] (binary
+     * search — offsets are ascending by construction). Falls back to 0 when
+     * [probeY] is above the first header, e.g. while the restaurant info card
+     * is still on screen.
+     */
+    private fun currentCategoryIndexFor(probeY: Int): Int {
+        var lo = 0
+        var hi = categoryOffsets.size - 1
+        var answer = 0
+        while (lo <= hi) {
+            val mid = (lo + hi) ushr 1
+            if (categoryOffsets[mid] <= probeY) {
+                answer = mid
+                lo = mid + 1
+            } else {
+                hi = mid - 1
+            }
+        }
+        return answer
     }
 
     /**
@@ -435,16 +670,22 @@ class RestaurantDetailActivity : AppCompatActivity() {
             popup.menu.add(0, index, index, name)
         }
         popup.setOnMenuItemClickListener { menuItem ->
-            val (_, headerPosition) = categoryPositions[menuItem.itemId]
-            binding.categoryTabsGroup.children.forEachIndexed { index, view ->
-                (view as? Chip)?.isChecked = (index == menuItem.itemId)
-            }
+            val index = menuItem.itemId
+            val (_, headerPosition) = categoryPositions[index]
+            setActiveCategory(index, scrollChipIntoView = true)
             jumpToCategory(headerPosition)
             true
         }
         popup.show()
     }
 
+    /**
+     * Smooth-scrolls to a category header. While the scroll animates,
+     * [onMenuScrolled] is muted (see [isProgrammaticJump]) so the highlight stays
+     * on the chip the customer actually tapped instead of flickering through
+     * every category the animation passes over. The caller has already set the
+     * active chip via [setActiveCategory].
+     */
     private fun jumpToCategory(headerPosition: Int) {
         // menuList has nestedScrollingEnabled=false inside a NestedScrollView, which makes it
         // lay out all its children up front (no internal scrolling of its own) — so the header
@@ -456,10 +697,57 @@ class RestaurantDetailActivity : AppCompatActivity() {
                 targetView.getLocationInWindow(location)
                 val scrollLocation = IntArray(2)
                 binding.scrollContainer.getLocationInWindow(scrollLocation)
-                val targetY = binding.scrollContainer.scrollY + (location[1] - scrollLocation[1])
+                var targetY = binding.scrollContainer.scrollY + (location[1] - scrollLocation[1])
+                // Land the header just BELOW the pinned chip row rather than
+                // hidden underneath it. Skipped for the first category: it
+                // scrolls to where the in-flow row is still visible, so there's
+                // no pinned row to clear.
+                val inFlowBottom = binding.categoryTabsScroll.top + binding.categoryTabsScroll.height
+                if (targetY >= inFlowBottom) targetY -= pinnedRowHeight()
+                targetY = targetY.coerceAtLeast(0)
+
+                // Mute the listener until the scroll settles. A fling/animation
+                // reports many intermediate scrollY values; re-arming the timer
+                // on each keeps the mute on for the whole animation and releases
+                // it JUMP_SETTLE_MS after the last movement.
+                isProgrammaticJump = true
+                binding.scrollContainer.removeCallbacks(jumpSettleRunnable)
                 binding.scrollContainer.smoothScrollTo(0, targetY)
+                binding.scrollContainer.postDelayed(jumpSettleRunnable, JUMP_SETTLE_MS)
+                // The jump chose this category explicitly; make sure the pinned
+                // row is showing for it even before the first scroll event.
+                if (targetY >= inFlowBottom) binding.categoryTabsPinnedScroll.visibility = android.view.View.VISIBLE
             }
         }
+    }
+
+    /**
+     * The pinned chip row's height in px — the ONE value both [jumpToCategory]
+     * (to land a header just below the row) and [onMenuScrolled] (to decide which
+     * header is "at the top" once the row covers it) must agree on. If they used
+     * different numbers, tapping a chip could land the header a few px off from
+     * where the listener expects it and highlight the neighbouring category.
+     *
+     * The row starts GONE, so before its first showing it has no laid-out
+     * height; measure it on demand (same width the real layout gives it) instead
+     * of hard-coding a dp value that would drift if the chip size ever changes.
+     * Cached after the first real measurement — chip size doesn't vary per menu.
+     */
+    private var pinnedRowHeightPx: Int = 0
+
+    private fun pinnedRowHeight(): Int {
+        val row = binding.categoryTabsPinnedScroll
+        if (row.height > 0) {
+            pinnedRowHeightPx = row.height
+            return pinnedRowHeightPx
+        }
+        if (pinnedRowHeightPx > 0) return pinnedRowHeightPx
+        row.measure(
+            android.view.View.MeasureSpec.makeMeasureSpec(binding.scrollContainer.width, android.view.View.MeasureSpec.AT_MOST),
+            android.view.View.MeasureSpec.makeMeasureSpec(0, android.view.View.MeasureSpec.UNSPECIFIED)
+        )
+        pinnedRowHeightPx = row.measuredHeight
+        return pinnedRowHeightPx
     }
 
     private fun bindRestaurantDetail(restaurant: RestaurantDetail) {
@@ -600,10 +888,15 @@ class RestaurantDetailActivity : AppCompatActivity() {
         if (offers.isNotEmpty()) {
             binding.detailOffersDivider.visibility = android.view.View.VISIBLE
             binding.detailOffersStrip.visibility = android.view.View.VISIBLE
-            binding.detailOffersCount.text = getString(
-                R.string.detail_offers_count_format,
-                offers.size,
-                if (offers.size == 1) "" else "s"
+            binding.detailOffersCount.setOfferTexts(
+                offers.map { o ->
+                    // "{title} · {mechanic/description}" — same join
+                    // get_offer_strip_for_restaurant()'s own kdoc uses
+                    // server-side; description is only ever null for a
+                    // pre-2026-09-19 cached response shape (defensive,
+                    // not expected from a live backend anymore).
+                    if (o.description.isNullOrBlank()) o.title else "${o.title} · ${o.description}"
+                }
             )
             binding.detailOffersStrip.setOnClickListener {
                 OffersBottomSheetFragment.newInstance(offers).show(supportFragmentManager, "offers")

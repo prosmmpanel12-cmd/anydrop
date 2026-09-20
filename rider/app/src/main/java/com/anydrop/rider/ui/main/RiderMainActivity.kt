@@ -11,6 +11,8 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
+import androidx.lifecycle.Lifecycle
 import com.anydrop.rider.R
 import com.anydrop.rider.data.TokenManager
 import com.anydrop.rider.databinding.ActivityRiderMainBinding
@@ -21,6 +23,7 @@ import com.anydrop.rider.ui.documents.SubmitDocumentsActivity
 import com.anydrop.rider.ui.earnings.EarningsFragment
 import com.anydrop.rider.ui.home.HomeFragment
 import com.anydrop.rider.ui.pending.ApplicationStatusActivity
+import com.anydrop.rider.util.NetworkMonitor
 import kotlinx.coroutines.launch
 
 /**
@@ -139,6 +142,7 @@ class RiderMainActivity : AppCompatActivity() {
         }
 
         updateNotificationBadge()
+        observeNetworkState()
     }
 
     override fun onResume() {
@@ -211,6 +215,26 @@ class RiderMainActivity : AppCompatActivity() {
                 }
             } catch (e: Exception) {
                 // Silent — next onCreate/onResume retries.
+            }
+        }
+    }
+
+    /** Deep Plan §27 (item #15) — "Show network banner". Collected in
+     *  repeatOnLifecycle(STARTED) rather than a plain lifecycleScope.launch
+     *  so the NetworkCallback this registers (see NetworkMonitor.observe())
+     *  is unregistered whenever this Activity stops, not just on destroy —
+     *  a rider backgrounding the app shouldn't leave a dangling system
+     *  callback running for a banner nobody can see. Re-collects fresh
+     *  (and NetworkMonitor re-emits the current state immediately on
+     *  collection) every time this Activity restarts, so the banner is
+     *  always correct the moment it becomes visible again, not stale from
+     *  before backgrounding. */
+    private fun observeNetworkState() {
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                NetworkMonitor.observe(this@RiderMainActivity).collect { online ->
+                    binding.offlineBanner.visibility = if (online) View.GONE else View.VISIBLE
+                }
             }
         }
     }

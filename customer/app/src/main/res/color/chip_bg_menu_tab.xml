@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Item #20 — background for the menu screen's category tab chips.
+     Checked = the app's existing selected-chip fill (same
+     anydrop_primary_container used by bg_chip_selected); unchecked =
+     plain surface. Needed because Chip.setChipBackgroundColorResource()
+     with a single flat color (what buildCategoryTabs() used before)
+     overrides Material's own checked tint, which left "checked" with no
+     visible difference — harmless for one-way tap-to-jump, but it would
+     make the new scroll-to-highlight direction invisible. -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:color="@color/anydrop_primary_container" android:state_checked="true" />
+    <item android:color="@color/surface" />
+</selector>

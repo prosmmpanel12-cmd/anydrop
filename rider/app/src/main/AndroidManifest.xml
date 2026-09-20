@@ -134,6 +134,26 @@
             android:name=".ui.documents.SubmitDocumentsActivity"
             android:exported="false" />
 
+        <!-- PENDING_FEATURES_PRIORITY_2026-09-12.md item #5 — Support
+             Ticket System, Rider entry point -->
+        <activity
+            android:name=".ui.support.SupportTicketsActivity"
+            android:exported="false" />
+
+        <activity
+            android:name=".ui.support.RaiseSupportTicketActivity"
+            android:exported="false" />
+
+        <!-- PENDING_FEATURES_PRIORITY_2026-09-12.md item #7a (2026-09-13) —
+             "Browse Available Orders", reached from HomeFragment. -->
+        <activity
+            android:name=".ui.available.OrdersAvailableListActivity"
+            android:exported="false" />
+
+        <activity
+            android:name=".ui.support.SupportTicketDetailActivity"
+            android:exported="false" />
+
         <!-- Deep-plan §9 — Rider Order Detail. Reached only via
              RiderDashboardActivity's current-order card "View Details"
              tap; expects EXTRA_ORDER_ID as an Intent extra. -->

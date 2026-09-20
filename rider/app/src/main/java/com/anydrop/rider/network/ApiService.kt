@@ -46,10 +46,19 @@ interface ApiService {
     @GET("rider/orders-available.php")
     suspend fun getAvailableOffer(): Response<ApiResponse<OfferResult>>
 
-    /** GET /api/v1/rider/orders-current — the rider's in-progress delivery,
-     *  if any (Phase 3 R3, doc 85). */
+    /** GET /api/v1/rider/orders-current — the rider's in-progress
+     *  deliveries (Phase 3 R3, doc 85; item #7 2026-09-13 — now a list,
+     *  up to `rider_max_active_orders` at once, not a single order). */
     @GET("rider/orders-current.php")
-    suspend fun getCurrentOrder(): Response<ApiResponse<CurrentOrderResult>>
+    suspend fun getCurrentOrder(): Response<ApiResponse<CurrentOrdersResult>>
+
+    /** GET /api/v1/rider/orders-available-list — item #7a's "browse and
+     *  pick" list: every `ready` order this rider is currently eligible
+     *  for (COD limit, dispatch radius, item #7b multi-order cap/radius
+     *  already applied server-side), alongside the existing single-offer
+     *  poll above. See orders-available-list.php's own kdoc. */
+    @GET("rider/orders-available-list.php")
+    suspend fun getOrdersAvailableList(): Response<ApiResponse<OrdersAvailableListResult>>
 
     /** GET /api/v1/rider/orders-detail — the dedicated Rider Order Detail
      *  screen (deep-plan §9), built this session. Same active-delivery
@@ -190,4 +199,25 @@ interface ApiService {
 
     @POST("rider/notifications-read-all.php")
     suspend fun markAllNotificationsRead(): Response<ApiResponse<MarkAllReadResult>>
+
+    // ---- Support Ticket System, Rider entry point
+    // (PENDING_FEATURES_PRIORITY_2026-09-12.md item #5) ----
+
+    @GET("rider/support-tickets.php")
+    suspend fun getSupportTickets(): Response<ApiResponse<SupportTicketListResult>>
+
+    @POST("rider/support-tickets.php")
+    suspend fun raiseSupportTicket(@Body body: RaiseTicketBody): Response<ApiResponse<RaiseTicketResult>>
+
+    @GET("rider/support-ticket-detail.php")
+    suspend fun getSupportTicketDetail(@Query("ticket_id") ticketId: Int): Response<ApiResponse<SupportTicketDetailResult>>
+
+    @POST("rider/support-ticket-detail.php")
+    suspend fun replySupportTicket(@Body body: ReplyTicketBody): Response<ApiResponse<ReplyTicketResult>>
+
+    // ---- In-app Broadcast Popup (PENDING_FEATURES_PRIORITY_2026-09-12.md
+    // item #6) ----
+
+    @GET("rider/broadcast-latest.php")
+    suspend fun getLatestBroadcast(): Response<ApiResponse<BroadcastLatestResult>>
 }
