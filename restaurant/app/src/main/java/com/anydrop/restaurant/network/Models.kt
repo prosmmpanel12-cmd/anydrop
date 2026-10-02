@@ -975,6 +975,36 @@ data class BankDetails(
 
 data class BankDetailsResult(@SerializedName("bank_details") val bankDetails: BankDetails?)
 
+// ---- Restaurant Payout Requests (item #26, migration 97) ----
+
+data class RestaurantPayoutEligibility(
+    @SerializedName("payable_amount") val payableAmount: Double,
+    @SerializedName("minimum_amount") val minimumAmount: Double,
+    @SerializedName("has_open_request") val hasOpenRequest: Boolean,
+    @SerializedName("open_request") val openRequest: RestaurantPayoutRequestItem?
+)
+
+data class RestaurantPayoutRequestItem(
+    val id: Int,
+    val amount: Double,
+    val status: String,
+    @SerializedName("reject_reason") val rejectReason: String? = null,
+    @SerializedName("requested_at") val requestedAt: String? = null,
+    @SerializedName("approved_at") val approvedAt: String? = null,
+    @SerializedName("completed_at") val completedAt: String? = null,
+    @SerializedName("rejected_at") val rejectedAt: String? = null
+)
+
+data class RestaurantPayoutStatusResult(
+    val eligibility: RestaurantPayoutEligibility,
+    val requests: List<RestaurantPayoutRequestItem>
+)
+
+data class RequestRestaurantPayoutResult(
+    @SerializedName("request_id") val requestId: Int,
+    val amount: Double
+)
+
 data class BankDetailsSaveBody(
     @SerializedName("account_holder_name") val accountHolderName: String,
     @SerializedName("bank_name") val bankName: String,

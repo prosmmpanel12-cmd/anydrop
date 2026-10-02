@@ -88,6 +88,18 @@
         android:visibility="gone"
         tools:text="Incorrect code — 2 attempts remaining" />
 
+    <!-- Rider-triggered resend (backend/api/v1/rider/delivery-otp-resend.php) —
+         re-sends the existing delivery_otp to the customer via
+         notification + email; never shows the code to the rider. -->
+    <com.google.android.material.button.MaterialButton
+        android:id="@+id/btnDeliveryOtpResend"
+        style="@style/Widget.Material3.Button.TextButton"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:textColor="@color/anydrop_green"
+        android:text="@string/btn_resend_delivery_otp" />
+
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"

@@ -170,6 +170,11 @@
             android:exported="false"
             android:windowSoftInputMode="adjustResize" />
 
+        <!-- Payout Requests (PENDING_FEATURES_PRIORITY item #26, migration 97). -->
+        <activity
+            android:name=".ui.payout.PayoutRequestActivity"
+            android:exported="false" />
+
         <!-- Account tab / Edit Profile (docs/restorent/19 §7, §10 item 5,
              NEXT_SESSION_PROMPT.md item 1). -->
         <activity

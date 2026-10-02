@@ -16,7 +16,7 @@
  * Expects, from the including page:
  *   $admin       — array from admin_require_login()
  *   $pageTitle   — string, shown in <title> and the topbar
- *   $activeNav   — one of 'dashboard' | 'approvals' | 'orders' | 'analytics' | 'support' | 'review_moderation' | 'customer_feedback' | 'areas' | 'cod_rules' | 'pricing_rules' | 'payment_restrictions' | 'categories' | 'banners' | 'roles' | 'commission_rules' | 'settlements' | 'rider_settlements' | 'rider_earnings' | 'cash_flow' | 'payment_gateways' | 'email_providers' | 'payment_pending' | 'refunds' | 'wallet_withdrawals' | 'expenses' | 'reconciliation' | 'offers' | 'broadcast' | 'app_settings_customer' | 'app_settings_restaurant' | 'app_settings_rider' | 'fcm_settings' | 'directions_settings' | 'route_recalc_settings' | 'otp_settings' | 'all_settings' | 'riders' | 'rider_map' | 'rider_payouts' | 'rider_cod_limits' | 'rider_multi_order_radius'
+ *   $activeNav   — one of 'dashboard' | 'approvals' | 'orders' | 'analytics' | 'support' | 'review_moderation' | 'customer_feedback' | 'areas' | 'cod_rules' | 'pricing_rules' | 'payment_restrictions' | 'categories' | 'banners' | 'roles' | 'commission_rules' | 'settlements' | 'rider_settlements' | 'rider_earnings' | 'cash_flow' | 'payment_gateways' | 'email_providers' | 'payment_pending' | 'refunds' | 'wallet_withdrawals' | 'expenses' | 'reconciliation' | 'offers' | 'broadcast' | 'app_settings_customer' | 'app_settings_restaurant' | 'app_settings_rider' | 'fcm_settings' | 'directions_settings' | 'route_recalc_settings' | 'otp_settings' | 'all_settings' | 'riders' | 'rider_map' | 'rider_payouts' | 'restaurant_payouts' | 'rider_cod_limits' | 'rider_multi_order_radius'
  *   $flash       — string|null, shown once as a toast (not a static banner)
  *   $flashType   — 'success' | 'error'
  */
@@ -218,6 +218,11 @@ $navItems = [
     [
         'key' => 'rider_payouts', 'href' => 'rider-payouts.php', 'label' => 'Rider Payout Requests',
         'perm' => 'rider_payouts_view', 'group' => 'finance',
+        'icon' => '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/>',
+    ],
+    [
+        'key' => 'restaurant_payouts', 'href' => 'restaurant-payouts.php', 'label' => 'Restaurant Payout Requests',
+        'perm' => 'restaurant_payouts_view', 'group' => 'finance',
         'icon' => '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/>',
     ],
     [

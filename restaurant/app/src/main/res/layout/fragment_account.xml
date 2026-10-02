@@ -412,6 +412,26 @@
                     android:focusable="true"
                     android:foreground="?attr/selectableItemBackground" />
 
+                <!-- Payout Requests (PENDING_FEATURES_PRIORITY_2026-09-12.md
+                     item #26, migration 97) — restaurant self-service
+                     payout, freeze/snapshot amount model. Same row
+                     style/placement as btnStatementRow above, grouped
+                     with the other money-related rows. -->
+                <TextView
+                    android:id="@+id/btnPayoutRequestRow"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="16dp"
+                    android:background="@drawable/bg_card_rounded"
+                    android:padding="16dp"
+                    android:text="@string/account_row_payout_request"
+                    android:textColor="@color/anydrop_primary"
+                    android:textStyle="bold"
+                    android:textSize="14sp"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:foreground="?attr/selectableItemBackground" />
+
                 <!-- Support Tickets (PENDING_FEATURES_PRIORITY_2026-09-12.md
                      item #5, this session) — "My Tickets" + raise-a-ticket
                      entry point, backed by the new restaurant/support-*.php

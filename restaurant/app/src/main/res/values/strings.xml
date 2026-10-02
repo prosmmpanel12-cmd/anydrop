@@ -476,6 +476,20 @@
     <!-- Restaurant Bank Details (PENDING.md §15, migration 59) -->
     <string name="account_row_bank_details">Bank Details</string>
     <string name="account_row_statement">Statement</string>
+    <string name="account_row_payout_request">Payout Requests</string>
+    <string name="payout_request_title">Payout Requests</string>
+    <string name="payout_request_payable_label">Currently payable</string>
+    <string name="payout_request_button">Request Payout</string>
+    <string name="payout_request_freeze_note">The amount shown is fixed the moment you request it — it won\'t change even if new orders settle afterward. Any difference will be included in your next request.</string>
+    <string name="payout_request_history_title">Past requests</string>
+    <string name="payout_request_history_empty">No payout requests yet.</string>
+    <string name="payout_request_error_load">Could not load payout status.</string>
+    <string name="payout_request_error_nothing_due">Nothing is currently payable to you.</string>
+    <string name="payout_request_error_below_minimum">Amount is below the minimum payout threshold.</string>
+    <string name="payout_request_error_no_bank_details">Add your bank details first before requesting a payout.</string>
+    <string name="payout_request_error_already_open">You already have a payout request in progress.</string>
+    <string name="payout_request_error_generic">Could not submit the payout request — try again.</string>
+    <string name="payout_request_success">Payout request submitted for ₹%1$s.</string>
     <string name="account_row_support">Help &amp; Support</string>
 
     <!-- PENDING_FEATURES_PRIORITY_2026-09-12.md item #5 — Support Ticket

@@ -57,6 +57,7 @@ object OrderNotificationHelper {
     private const val CHANNEL_ID_NEW_ORDER = "new_order_alerts_v1"
     private const val CHANNEL_ID_MONITORING = "order_monitoring_v1"
     private const val CHANNEL_ID_GENERAL = "general_notifications_v1"
+    private const val CHANNEL_ID_SILENT = "silent_status_updates_v1"
 
     private val VIBRATION_PATTERN = longArrayOf(0, 400, 200, 400, 200, 400)
 
@@ -128,6 +129,24 @@ object OrderNotificationHelper {
             )
         }
         manager.createNotificationChannel(generalChannel)
+
+        // 2026-09-20 (app-owner ask): "still finding a rider" and other
+        // purely-informational status updates should land in the bell
+        // list without making any noise, vibration, or heads-up popup —
+        // unlike the generalChannel above, this is LOW importance and
+        // explicitly silences both sound and vibration. Same channel-
+        // immutability caveat as the others: settings only take effect
+        // for a fresh channel ID, hence the _v1 suffix here too.
+        val silentChannel = NotificationChannel(
+            CHANNEL_ID_SILENT,
+            "Status updates (silent)",
+            NotificationManager.IMPORTANCE_LOW
+        ).apply {
+            description = "Informational order updates that don't need an alert sound"
+            setSound(null, null)
+            enableVibration(false)
+        }
+        manager.createNotificationChannel(silentChannel)
     }
 
     /** Posts a normal (non-looping, non-alarm) system notification for one
@@ -175,14 +194,24 @@ object OrderNotificationHelper {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        val notification = NotificationCompat.Builder(context, CHANNEL_ID_GENERAL)
+        // 2026-09-20 (app-owner ask): "Still finding a rider" (and any
+        // future purely-informational status note) shouldn't beep/buzz —
+        // it's a heads-up-free, silent bell entry only. Matched by title
+        // rather than adding a whole new notification "type" from the
+        // backend, same lightweight approach showBellNotification already
+        // uses to skip "New order" titles below.
+        val isSilentStatusUpdate = item.title.startsWith("Still finding a rider", ignoreCase = true)
+        val channelId = if (isSilentStatusUpdate) CHANNEL_ID_SILENT else CHANNEL_ID_GENERAL
+        val priority = if (isSilentStatusUpdate) NotificationCompat.PRIORITY_LOW else NotificationCompat.PRIORITY_DEFAULT
+
+        val notification = NotificationCompat.Builder(context, channelId)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(item.title)
             .setContentText(item.body ?: "")
             .setStyle(NotificationCompat.BigTextStyle().bigText(item.body ?: ""))
             .setAutoCancel(true)
             .setContentIntent(pendingIntent)
-            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setPriority(priority)
             .build()
 
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager

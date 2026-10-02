@@ -6,6 +6,7 @@ import android.os.Bundle
 import android.view.View
 import android.widget.LinearLayout
 import androidx.appcompat.app.AppCompatActivity
+import androidx.appcompat.app.AppCompatDelegate
 import com.anydrop.food.R
 import com.anydrop.food.data.CartManager
 import com.anydrop.food.data.TokenManager
@@ -72,6 +73,15 @@ class ProfileActivity : AppCompatActivity() {
             MenuRow(R.drawable.ic_error, R.string.menu_faqs) {
                 startActivity(Intent(this, FaqsActivity::class.java))
             },
+            // Item #25 (PENDING_FEATURES_PRIORITY doc) — dark mode.
+            // AppCompatDelegate.setDefaultNightMode() persists the
+            // choice itself (its own SharedPreferences, separate from
+            // TokenManager) and applies instantly across every open
+            // Activity, so there's nothing else to wire beyond this
+            // row + the picker dialog below.
+            MenuRow(R.drawable.ic_theme, R.string.menu_theme) {
+                showThemePicker()
+            },
             // PENDING_FEATURES_PRIORITY_2026-09-12.md item #5 — no
             // dedicated support/help icon exists in this app's drawable
             // set yet (same gap this file's header comment already
@@ -123,6 +133,38 @@ class ProfileActivity : AppCompatActivity() {
             .setTitle(R.string.logout_confirm_title)
             .setMessage(R.string.logout_confirm_message)
             .setPositiveButton(R.string.logout_confirm_positive) { _, _ -> doLogout() }
+            .setNegativeButton(R.string.btn_cancel, null)
+            .show()
+    }
+
+    /** Item #25 — three options map directly onto
+     *  AppCompatDelegate's own night-mode constants; MODE_NIGHT_YES/NO
+     *  are the explicit overrides, MODE_NIGHT_FOLLOW_SYSTEM restores
+     *  following the device setting (this app's implicit default
+     *  before this row existed, so picking it back is a genuine "reset"
+     *  rather than a fourth option). Selecting one applies immediately —
+     *  AppCompatDelegate recreates every open Activity on its own,
+     *  no manual recreate() call needed here. */
+    private fun showThemePicker() {
+        val options = arrayOf(
+            getString(R.string.theme_light),
+            getString(R.string.theme_dark),
+            getString(R.string.theme_system)
+        )
+        val modes = intArrayOf(
+            AppCompatDelegate.MODE_NIGHT_NO,
+            AppCompatDelegate.MODE_NIGHT_YES,
+            AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM
+        )
+        val currentIndex = modes.indexOf(AppCompatDelegate.getDefaultNightMode())
+            .let { if (it == -1) 2 else it } // unrecognized/default mode reads as "System default"
+
+        AlertDialog.Builder(this)
+            .setTitle(R.string.theme_dialog_title)
+            .setSingleChoiceItems(options, currentIndex) { dialog, which ->
+                AppCompatDelegate.setDefaultNightMode(modes[which])
+                dialog.dismiss()
+            }
             .setNegativeButton(R.string.btn_cancel, null)
             .show()
     }

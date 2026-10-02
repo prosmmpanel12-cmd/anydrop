@@ -136,16 +136,43 @@ $ordersStmt->execute(['id' => $riderId]);
 $orderRows = $ordersStmt->fetchAll();
 
 // ---------- Location history (most recent breadcrumbs) ----------
-$locStmt = $db->prepare(
-    'SELECT rl.latitude, rl.longitude, rl.speed_kmh, rl.recorded_at, o.order_code
-     FROM rider_locations rl
-     LEFT JOIN orders o ON o.id = rl.order_id
-     WHERE rl.rider_id = :id
-     ORDER BY rl.recorded_at DESC, rl.id DESC
-     LIMIT 100'
-);
-$locStmt->execute(['id' => $riderId]);
-$locationRows = $locStmt->fetchAll();
+// Migration 89 added is_flagged/flag_reason (fraud flags written by
+// api/v1/rider/location.php). If this page is deployed before that
+// migration is run, selecting them would throw and take the whole rider
+// page down, so fall back to the pre-89 column list — flags just don't
+// show until the migration exists.
+$locationRows = [];
+$locFlagsAvailable = true;
+try {
+    $locStmt = $db->prepare(
+        'SELECT rl.latitude, rl.longitude, rl.speed_kmh, rl.is_flagged, rl.flag_reason, rl.recorded_at, o.order_code
+         FROM rider_locations rl
+         LEFT JOIN orders o ON o.id = rl.order_id
+         WHERE rl.rider_id = :id
+         ORDER BY rl.recorded_at DESC, rl.id DESC
+         LIMIT 100'
+    );
+    $locStmt->execute(['id' => $riderId]);
+    $locationRows = $locStmt->fetchAll();
+} catch (Throwable $e) {
+    $locFlagsAvailable = false;
+    $locStmt = $db->prepare(
+        'SELECT rl.latitude, rl.longitude, rl.speed_kmh, rl.recorded_at, o.order_code
+         FROM rider_locations rl
+         LEFT JOIN orders o ON o.id = rl.order_id
+         WHERE rl.rider_id = :id
+         ORDER BY rl.recorded_at DESC, rl.id DESC
+         LIMIT 100'
+    );
+    $locStmt->execute(['id' => $riderId]);
+    $locationRows = $locStmt->fetchAll();
+}
+$flaggedPingCount = 0;
+foreach ($locationRows as $locRow) {
+    if (!empty($locRow['is_flagged'])) {
+        $flaggedPingCount++;
+    }
+}
 
 // ---------- Audit trail ----------
 // See file header for why JSON_UNQUOTE(JSON_EXTRACT(...)) rather than
@@ -259,19 +286,29 @@ require __DIR__ . '/_layout_head.php';
             (that figure comes from the separate always-on last-known-position
             field, not this table).
         </p>
+        <?php if ($locFlagsAvailable && $flaggedPingCount > 0): ?>
+        <p><strong><?= (int) $flaggedPingCount ?> flagged ping(s)</strong> in this list
+            (impossible_speed = implied speed above the platform limit;
+            large_jump = very large straight-line distance from the previous ping).
+            Flags are evidence only — nothing was blocked and the rider was not told.
+            Thresholds are the rider_flag_* app settings.</p>
+        <?php endif; ?>
         <?php if (empty($locationRows)): ?>
             <p class="muted">No location pings recorded for this rider yet.</p>
         <?php else: ?>
         <div class="table-responsive">
             <table>
-                <tr><th>Time</th><th>Order</th><th>Latitude</th><th>Longitude</th><th>Speed (km/h)</th></tr>
+                <tr><th>Time</th><th>Order</th><th>Latitude</th><th>Longitude</th><th>Speed (km/h)</th><?php if ($locFlagsAvailable): ?><th>Flag</th><?php endif; ?></tr>
                 <?php foreach ($locationRows as $loc): ?>
-                <tr>
+                <tr<?= !empty($loc['is_flagged']) ? ' style="background:#fff4e5"' : '' ?>>
                     <td class="muted"><?= admin_escape($loc['recorded_at']) ?></td>
                     <td><?= $loc['order_code'] ? admin_escape($loc['order_code']) : '<span class="muted">—</span>' ?></td>
                     <td><?= admin_escape((string) $loc['latitude']) ?></td>
                     <td><?= admin_escape((string) $loc['longitude']) ?></td>
                     <td><?= $loc['speed_kmh'] !== null ? admin_escape((string) $loc['speed_kmh']) : '<span class="muted">—</span>' ?></td>
+                    <?php if ($locFlagsAvailable): ?>
+                    <td><?= !empty($loc['is_flagged']) ? '<strong>' . admin_escape((string) ($loc['flag_reason'] ?? 'flagged')) . '</strong>' : '<span class="muted">—</span>' ?></td>
+                    <?php endif; ?>
                 </tr>
                 <?php endforeach; ?>
             </table>

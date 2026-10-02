@@ -88,6 +88,21 @@ interface ApiService {
     @POST("rider/orders-deliver.php")
     suspend fun deliverOrder(@Query("id") orderId: Int, @Body body: DeliverOrderBody): Response<ApiResponse<DeliverOrderResult>>
 
+    /** POST /api/v1/rider/delivery-otp-resend — re-sends the existing
+     *  delivery_otp to the CUSTOMER (notification and/or email per
+     *  `channel`); never returns the code itself to the rider. 30s
+     *  cooldown shared with the customer-triggered resend (backend's
+     *  own kdoc on that endpoint). */
+    @POST("rider/delivery-otp-resend.php")
+    suspend fun resendDeliveryOtp(@Query("id") orderId: Int, @Body body: ResendOtpBody): Response<ApiResponse<OkResult>>
+
+    /** POST /api/v1/rider/pickup-otp-resend — re-sends the existing
+     *  pickup_otp to the RESTAURANT (notification and/or email per
+     *  `channel`); never returns the code itself to the rider. 30s
+     *  cooldown shared with the restaurant-triggered resend. */
+    @POST("rider/pickup-otp-resend.php")
+    suspend fun resendPickupOtp(@Query("id") orderId: Int, @Body body: ResendOtpBody): Response<ApiResponse<OkResult>>
+
     /** GET /api/v1/rider/earnings-summary — today's earnings total + running
      *  balance owed to the rider (deep-plan §19-20). Backs the dashboard's
      *  "TODAY" card, previously a static ₹0 placeholder. */

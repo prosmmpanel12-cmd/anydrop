@@ -185,6 +185,11 @@
     <string name="menu_wallet">Wallet</string>
     <string name="menu_faqs">FAQs</string>
     <string name="menu_support">Help &amp; Support</string>
+    <string name="menu_theme">Theme</string>
+    <string name="theme_dialog_title">Choose theme</string>
+    <string name="theme_light">Light</string>
+    <string name="theme_dark">Dark</string>
+    <string name="theme_system">System default</string>
     <string name="menu_rate_us">Rate Us</string>
     <string name="menu_feedback">Feedback</string>
     <string name="menu_logout">Logout</string>
@@ -383,6 +388,7 @@
          map itself only appears once the user taps this. -->
     <string name="track_live_message">Your rider is on the way</string>
     <string name="btn_track_live">Track Live</string>
+    <string name="track_no_live_data">Live location isn\'t available right now — check back once a rider is on the way.</string>
 
     <!-- Cancel-retention flow (2026-09-11, plan doc 127 §4 / 128) —
          CancelOrderOptionsBottomSheet, opened instead of cancelling

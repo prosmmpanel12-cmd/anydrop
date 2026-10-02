@@ -2,7 +2,8 @@
 /**
  * POST /api/v1/rider/delivery-otp-resend.php?id={order_id}
  * Auth: Rider token (must be assigned to the order)
- * Request: {}
+ * Request: { "channel": "email" | "notification" } — optional; omit (or
+ *          send {}) to send both, same as before this change.
  * Response: { "message": "OTP resent" }
  *
  * App-owner ask, 2026-09-12: rider-side counterpart to
@@ -12,11 +13,17 @@
  * customer to dig through their own app; the rider can trigger the
  * same resend directly. Exact same behavior as the customer-triggered
  * version (does NOT generate a new delivery_otp, just re-delivers the
- * existing code to the CUSTOMER via notification + email — the rider
- * themselves is never shown delivery_otp by this endpoint or any
+ * existing code to the CUSTOMER via notification and/or email — the
+ * rider themselves is never shown delivery_otp by this endpoint or any
  * other, same as before), sharing the same delivery_otp_last_sent_at
  * cooldown column so a customer-triggered and rider-triggered resend
  * can't be used to bypass each other's 30s cooldown.
+ *
+ * 2026-09-20 (app-owner ask): rider can now pick which channel gets the
+ * resend — "channel":"email" sends only the email, "notification" sends
+ * only the in-app notification, anything else (or the field omitted)
+ * keeps the original both-at-once behavior so existing callers don't
+ * change shape.
  */
 
 require_once __DIR__ . '/../../../config/database.php';
@@ -37,6 +44,11 @@ $orderId = (int) ($_GET['id'] ?? 0);
 if ($orderId <= 0) {
     respond_error('validation_error', 422, ['fields' => ['id']]);
 }
+
+$body = get_json_body();
+$channel = isset($body['channel']) ? (string) $body['channel'] : 'both';
+$sendEmail = in_array($channel, ['email', 'both'], true);
+$sendNotification = in_array($channel, ['notification', 'both'], true);
 
 $db = Database::get();
 
@@ -73,33 +85,39 @@ $custStmt = $db->prepare('SELECT email FROM customers WHERE id = :id LIMIT 1');
 $custStmt->execute(['id' => $order['customer_id']]);
 $email = $custStmt->fetchColumn();
 
-if (!$email) {
+if ($sendEmail && !$email) {
     respond_error('customer_email_missing', 500);
 }
 
-create_notification(
-    'customer',
-    (int) $order['customer_id'],
-    'Delivery OTP resent',
-    "Delivery code for order {$order['order_code']}: {$order['delivery_otp']}",
-    'order',
-    ['order_id' => $orderId, 'screen' => 'order_status']
-);
+if ($sendNotification) {
+    create_notification(
+        'customer',
+        (int) $order['customer_id'],
+        'Delivery OTP resent',
+        "Delivery code for order {$order['order_code']}: {$order['delivery_otp']}",
+        'order',
+        ['order_id' => $orderId, 'screen' => 'order_status']
+    );
+}
 
-$deliveryResult = (new EmailOtpService($db))->send(
-    $email,
-    $order['delivery_otp'],
-    'rider_delivery_otp_resend',
-    0,
-    "Delivery code for order {$order['order_code']}",
-    'Your delivery code',
-    "Share this code with your rider when order {$order['order_code']} arrives — they'll need it to confirm delivery."
-);
+$emailSent = false;
+if ($sendEmail) {
+    $deliveryResult = (new EmailOtpService($db))->send(
+        $email,
+        $order['delivery_otp'],
+        'rider_delivery_otp_resend',
+        0,
+        "Delivery code for order {$order['order_code']}",
+        'Your delivery code',
+        "Share this code with your rider when order {$order['order_code']} arrives — they'll need it to confirm delivery."
+    );
+    $emailSent = $deliveryResult['success'];
+}
 
 $updStmt = $db->prepare('UPDATE orders SET delivery_otp_last_sent_at = NOW() WHERE id = :id');
 $updStmt->execute(['id' => $orderId]);
 
 respond_ok([
     'message' => 'OTP resent',
-    'email_sent' => $deliveryResult['success'],
+    'email_sent' => $emailSent,
 ]);

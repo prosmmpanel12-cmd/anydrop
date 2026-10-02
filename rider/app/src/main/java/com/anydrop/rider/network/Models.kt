@@ -295,6 +295,12 @@ data class PickupOrderBody(val otp: String)
  *  the backend ignores it entirely in that case (see orders-deliver.php kdoc). */
 data class DeliverOrderBody(val otp: String)
 
+/** Rider-chosen delivery/pickup OTP resend channel (2026-09-20 app-owner
+ *  ask): "email" or "notification". Omit (send null) for the original
+ *  both-at-once behavior — kept only for source compatibility, the app's
+ *  own resend dialog always sends one of the two explicit values now. */
+data class ResendOtpBody(val channel: String? = null)
+
 data class DeliverOrderResult(
     @SerializedName("order_id") val orderId: Int,
     val status: String,

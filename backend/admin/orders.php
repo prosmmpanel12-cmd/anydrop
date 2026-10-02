@@ -52,10 +52,12 @@ require_once __DIR__ . '/../lib/ledger.php';
 require_once __DIR__ . '/../lib/rider_ledger.php';
 require_once __DIR__ . '/../lib/rider_earnings.php';
 require_once __DIR__ . '/../lib/admin_area_scope.php';
+require_once __DIR__ . '/../lib/cashback.php';
 
 $admin = admin_require_login();
 admin_require_permission($admin, 'orders_view');
 $canManage = admin_has_permission((int) $admin['id'], 'orders_manage');
+$canManageWallets = admin_has_permission((int) $admin['id'], 'wallets_manage');
 $db = Database::get();
 
 // 2026-09-13 (item #14 fix, see below) — resolved once, up-front, so
@@ -208,6 +210,72 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 'reason' => $reason,
             ]);
             $flash = 'Order #' . admin_escape($order['order_code']) . ' force-cancelled.';
+        }
+    } elseif (($_POST['form_action'] ?? '') === 'grant_cashback') {
+        // Separate permission check — this action moves toward a wallet
+        // credit, not an order-state change, so it's gated on
+        // wallets_manage (same permission a manual wallet adjustment
+        // already requires, migration 43b) on top of the orders_manage
+        // the whole POST block already requires to reach this file at
+        // all. An admin with orders_manage but not wallets_manage sees
+        // the same "not found"-shaped refusal as any other permission
+        // gate in this codebase — no separate error copy needed.
+        if (!admin_has_permission((int) $admin['id'], 'wallets_manage')) {
+            $flash = 'You do not have permission to grant cashback.';
+            $flashType = 'error';
+        } else {
+            $orderId = (int) ($_POST['order_id'] ?? 0);
+            $amount = (float) ($_POST['amount'] ?? 0);
+            $reason = trim($_POST['reason'] ?? '');
+            $delayDays = (int) ($_POST['delay_days'] ?? 0);
+
+            $stmt = $db->prepare('SELECT * FROM orders WHERE id = :id LIMIT 1');
+            $stmt->execute(['id' => $orderId]);
+            $order = $stmt->fetch();
+
+            if (!$order) {
+                $flash = 'Order not found.';
+                $flashType = 'error';
+            } elseif (!admin_order_in_scope($db, $order, $scopedAreaIds)) {
+                $flash = 'Order not found.';
+                $flashType = 'error';
+            } elseif ($amount <= 0) {
+                $flash = 'Enter a cashback amount greater than ₹0.';
+                $flashType = 'error';
+            } elseif ($reason === '') {
+                $flash = 'A reason is required to grant cashback.';
+                $flashType = 'error';
+            } elseif ($delayDays < 0) {
+                $flash = 'Release delay can\'t be negative.';
+                $flashType = 'error';
+            } else {
+                $releaseAt = (new DateTime())->modify("+{$delayDays} days")->format('Y-m-d H:i:s');
+                grant_cashback($db, (int) $order['customer_id'], $amount, $reason, $releaseAt, (int) $admin['id'], $orderId);
+                $flash = '₹' . number_format($amount, 2) . ' cashback granted for order #' . admin_escape($order['order_code'])
+                    . ($delayDays > 0 ? ", releasing in {$delayDays} day(s)." : ', releasing immediately on the next cron run.');
+            }
+        }
+    } elseif (($_POST['form_action'] ?? '') === 'reverse_cashback_grant') {
+        if (!admin_has_permission((int) $admin['id'], 'wallets_manage')) {
+            $flash = 'You do not have permission to manage cashback grants.';
+            $flashType = 'error';
+        } else {
+            $grantId = (int) ($_POST['grant_id'] ?? 0);
+            $reason = trim($_POST['reason'] ?? '');
+            if ($reason === '') {
+                $flash = 'A reason is required to reverse a cashback grant.';
+                $flashType = 'error';
+            } else {
+                $result = reverse_cashback_grant($db, $grantId, (int) $admin['id'], $reason);
+                if (!$result['ok']) {
+                    $flash = $result['error'] === 'not_pending'
+                        ? 'That grant is already ' . $result['status'] . ' and can\'t be reversed.'
+                        : 'Cashback grant not found.';
+                    $flashType = 'error';
+                } else {
+                    $flash = 'Cashback grant #' . $grantId . ' reversed.';
+                }
+            }
         }
     } elseif (($_POST['form_action'] ?? '') === 'otp_reset_attempts') {
         // docs/111 re-audit gap 1 — an order that hit otp_max_attempts
@@ -503,6 +571,7 @@ $areaFilterOptions = array_filter($areaNodeById, fn($a) => in_array($a['level'],
 // opens — fetched up-front for this page's rows only, same "cheap at
 // 20/page" approach customers.php uses for its own modals.
 $detailById = [];
+$cashbackGrantsByOrderId = [];
 if (!empty($orders)) {
     foreach ($orders as $row) {
         $orderId = (int) $row['id'];
@@ -548,6 +617,18 @@ if (!empty($orders)) {
             );
             $locStmt->execute(['oid' => $orderId]);
             $lastLoc = $locStmt->fetch() ?: null;
+        }
+
+        // Migration 96 (item #23) — cashback grants tied to this order,
+        // newest first, shown/managed in the modal's Cashback section
+        // below. Same per-row-query "cheap at 20/page" approach as
+        // $lastLoc above.
+        if ($canManageWallets) {
+            $grantStmt = $db->prepare(
+                'SELECT * FROM order_cashback_grants WHERE order_id = :oid ORDER BY id DESC'
+            );
+            $grantStmt->execute(['oid' => $orderId]);
+            $cashbackGrantsByOrderId[$orderId] = $grantStmt->fetchAll();
         }
 
         $detailById[$orderId] = [
@@ -831,6 +912,57 @@ require __DIR__ . '/_layout_head.php';
         </form>
         <?php endif; ?>
 
+        <?php if ($canManageWallets):
+            $orderGrants = $cashbackGrantsByOrderId[$orderId] ?? [];
+        ?>
+        <div class="section-title" style="margin-top:14px;">Cashback</div>
+        <?php if (!empty($orderGrants)): ?>
+        <div class="muted" style="line-height:1.7; margin-bottom:8px;">
+            <?php foreach ($orderGrants as $g): ?>
+                ₹<?= number_format((float) $g['amount'], 2) ?> —
+                <?= admin_escape(ucfirst($g['status'])) ?>
+                <?= $g['status'] === 'pending' ? ' (releases ' . admin_escape($g['release_at']) . ')' : '' ?>
+                <?= $g['status'] === 'released' ? ' (released ' . admin_escape($g['released_at']) . ')' : '' ?>
+                — <?= admin_escape($g['reason']) ?><br>
+                <?php if ($g['status'] === 'pending'): ?>
+                <form method="post" style="display:inline;" onsubmit="return promptReverseCashbackReason(this);">
+                    <input type="hidden" name="csrf_token" value="<?= admin_escape($csrf) ?>">
+                    <input type="hidden" name="grant_id" value="<?= (int) $g['id'] ?>">
+                    <input type="hidden" name="form_action" value="reverse_cashback_grant">
+                    <input type="hidden" name="reason" class="reverse-cashback-reason-field">
+                    <button type="submit" class="btn btn-outline danger" style="font-size:12px; padding:2px 8px;">Reverse</button>
+                </form>
+                <?php endif; ?>
+            <?php endforeach; ?>
+        </div>
+        <?php endif; ?>
+        <form method="post" style="margin-top:8px;" class="form-grid">
+            <input type="hidden" name="csrf_token" value="<?= admin_escape($csrf) ?>">
+            <input type="hidden" name="order_id" value="<?= $orderId ?>">
+            <input type="hidden" name="form_action" value="grant_cashback">
+            <div>
+                <label class="field-label">Amount (₹)</label>
+                <input type="number" name="amount" min="0.01" step="0.01" placeholder="e.g. 50" required>
+            </div>
+            <div>
+                <label class="field-label">Release in (days)</label>
+                <input type="number" name="delay_days" min="0" step="1" value="3" required>
+            </div>
+            <div>
+                <label class="field-label">Reason</label>
+                <input type="text" name="reason" placeholder="e.g. Goodwill for late delivery" required>
+            </div>
+            <div>
+                <button type="submit" class="btn btn-primary" style="width:100%;">Grant Cashback</button>
+            </div>
+        </form>
+        <p class="muted" style="font-size:12px; margin-top:4px;">
+            No money moves now — this credits the customer's wallet after the
+            release delay above (crons/release-cashback.php), so it only lands
+            once any return/cancel window has closed.
+        </p>
+        <?php endif; ?>
+
         <div class="modal-actions" style="margin-top:14px;">
             <button type="button" class="btn btn-outline" data-close-dialog>Close</button>
         </div>
@@ -850,6 +982,12 @@ function promptForceDeliverReason(form) {
     if (!reason || !reason.trim()) { return false; }
     form.querySelector('.force-deliver-reason-field').value = reason.trim();
     return confirm('Force-deliver this order without checking the OTP? This marks it delivered, records the COD/earning entries as usual, and cannot be undone from here.');
+}
+function promptReverseCashbackReason(form) {
+    var reason = prompt('Reason for reversing this cashback grant (visible in the audit log):');
+    if (!reason || !reason.trim()) { return false; }
+    form.querySelector('.reverse-cashback-reason-field').value = reason.trim();
+    return confirm('Reverse this cashback grant? No money has moved yet, so this just cancels it — nothing to undo in the wallet.');
 }
 document.querySelectorAll('.otp-masked').forEach(function (el) {
     el.addEventListener('click', function () {

@@ -25,6 +25,7 @@ import com.anydrop.rider.network.Offer
 import com.anydrop.rider.network.OnlineStatusBody
 import com.anydrop.rider.network.PickupOrderBody
 import com.anydrop.rider.network.RejectOrderBody
+import com.anydrop.rider.network.ResendOtpBody
 import com.anydrop.rider.network.parseApiError
 import com.anydrop.rider.ui.common.InAppNotifier
 import com.anydrop.rider.ui.documents.SubmitDocumentsActivity
@@ -825,6 +826,14 @@ class RiderDashboardActivity : AppCompatActivity() {
 
         dialogBinding.btnPickupOtpCancel.setOnClickListener { dialog.dismiss() }
 
+        val pickupResendButton = dialogBinding.btnPickupOtpResend
+        pickupResendButton.setOnClickListener {
+            pickupResendButton.isEnabled = false
+            resendPickupOtp(order.id) {
+                pickupResendButton.isEnabled = true
+            }
+        }
+
         val confirmButton = dialogBinding.btnPickupOtpConfirm
         confirmButton.setOnClickListener {
             val otp = dialogBinding.inputPickupOtp.text?.toString()?.trim() ?: ""
@@ -937,6 +946,113 @@ class RiderDashboardActivity : AppCompatActivity() {
         }
     }
 
+    /** Shows a simple two-option chooser (Email / App notification) and
+     *  invokes [onChosen] with "email" or "notification" once the rider
+     *  picks one. Nothing fires if the rider dismisses without picking. */
+    private fun showResendChannelChooser(onChosen: (channel: String) -> Unit) {
+        val options = arrayOf(
+            getString(R.string.resend_otp_channel_email),
+            getString(R.string.resend_otp_channel_notification)
+        )
+        com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.resend_otp_channel_title)
+            .setItems(options) { _, which ->
+                onChosen(if (which == 0) "email" else "notification")
+            }
+            .show()
+    }
+
+    /** Rider-triggered resend (backend/api/v1/rider/delivery-otp-resend.php)
+     *  — re-sends the existing delivery_otp to the CUSTOMER via the
+     *  rider-chosen channel (email or in-app notification); the rider is
+     *  never shown the code itself by this call or any other. Shares the
+     *  customer-side resend's 30s cooldown, surfaced here via
+     *  resend_cooldown's retry_after_seconds. */
+    private fun resendDeliveryOtp(orderId: Int, onFinished: () -> Unit) {
+        showResendChannelChooser { channel ->
+            lifecycleScope.launch {
+                try {
+                    val response = api.resendDeliveryOtp(orderId, ResendOtpBody(channel))
+                    if (response.isSuccessful && response.body()?.success == true) {
+                        InAppNotifier.show(
+                            this@RiderDashboardActivity,
+                            getString(R.string.msg_delivery_otp_resent),
+                            InAppNotifier.Type.SUCCESS
+                        )
+                    } else {
+                        val parsed = parseApiError(response.errorBody())
+                        if (parsed.code == "resend_cooldown" && parsed.retryAfterSeconds != null) {
+                            InAppNotifier.show(
+                                this@RiderDashboardActivity,
+                                getString(R.string.error_delivery_otp_resend_cooldown, parsed.retryAfterSeconds),
+                                InAppNotifier.Type.WARNING
+                            )
+                        } else {
+                            InAppNotifier.show(
+                                this@RiderDashboardActivity,
+                                getString(R.string.error_delivery_otp_resend_failed),
+                                InAppNotifier.Type.ERROR
+                            )
+                        }
+                    }
+                } catch (e: Exception) {
+                    InAppNotifier.show(
+                        this@RiderDashboardActivity,
+                        getString(R.string.error_delivery_otp_resend_failed),
+                        InAppNotifier.Type.ERROR
+                    )
+                } finally {
+                    onFinished()
+                }
+            }
+        }
+    }
+
+    /** Rider-triggered resend (backend/api/v1/rider/pickup-otp-resend.php)
+     *  — re-sends the existing pickup_otp to the RESTAURANT via the
+     *  rider-chosen channel (email or in-app notification); the rider is
+     *  never shown the code itself by this call or any other. Shares the
+     *  restaurant-side resend's 30s cooldown. */
+    private fun resendPickupOtp(orderId: Int, onFinished: () -> Unit) {
+        showResendChannelChooser { channel ->
+            lifecycleScope.launch {
+                try {
+                    val response = api.resendPickupOtp(orderId, ResendOtpBody(channel))
+                    if (response.isSuccessful && response.body()?.success == true) {
+                        InAppNotifier.show(
+                            this@RiderDashboardActivity,
+                            getString(R.string.msg_pickup_otp_resent),
+                            InAppNotifier.Type.SUCCESS
+                        )
+                    } else {
+                        val parsed = parseApiError(response.errorBody())
+                        if (parsed.code == "resend_cooldown" && parsed.retryAfterSeconds != null) {
+                            InAppNotifier.show(
+                                this@RiderDashboardActivity,
+                                getString(R.string.error_pickup_otp_resend_cooldown, parsed.retryAfterSeconds),
+                                InAppNotifier.Type.WARNING
+                            )
+                        } else {
+                            InAppNotifier.show(
+                                this@RiderDashboardActivity,
+                                getString(R.string.error_pickup_otp_resend_failed),
+                                InAppNotifier.Type.ERROR
+                            )
+                        }
+                    }
+                } catch (e: Exception) {
+                    InAppNotifier.show(
+                        this@RiderDashboardActivity,
+                        getString(R.string.error_pickup_otp_resend_failed),
+                        InAppNotifier.Type.ERROR
+                    )
+                } finally {
+                    onFinished()
+                }
+            }
+        }
+    }
+
     /** Inflates dialog_delivery_otp.xml, shows the OTP entry dialog, and
      *  calls deliverOrder() on Confirm. Three outcomes per the handover spec:
      *  - success            → dismiss + toast + re-poll (deliverOrder handles)
@@ -967,6 +1083,14 @@ class RiderDashboardActivity : AppCompatActivity() {
             .create()
 
         dialogBinding.btnDeliveryOtpCancel.setOnClickListener { dialog.dismiss() }
+
+        val resendButton = dialogBinding.btnDeliveryOtpResend
+        resendButton.setOnClickListener {
+            resendButton.isEnabled = false
+            resendDeliveryOtp(order.id) {
+                resendButton.isEnabled = true
+            }
+        }
 
         val confirmButton = dialogBinding.btnDeliveryOtpConfirm
         confirmButton.setOnClickListener {

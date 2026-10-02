@@ -183,6 +183,12 @@
             android:name=".ui.orderstatus.OrderStatusActivity"
             android:exported="false" />
 
+        <!-- 2026-09-21 — dedicated full-screen live tracking map,
+             opened from OrderStatusActivity's "Track order" card. -->
+        <activity
+            android:name=".ui.orderstatus.TrackOrderActivity"
+            android:exported="false" />
+
         <activity
             android:name=".ui.offers.OfferScreenActivity"
             android:exported="false" />

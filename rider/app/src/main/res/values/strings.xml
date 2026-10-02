@@ -134,6 +134,17 @@
     <string name="error_delivery_otp_invalid">Incorrect code \u2014 please try again</string>
     <string name="error_delivery_otp_empty">Enter the delivery code</string>
     <string name="error_delivery_otp_locked">Too many incorrect attempts \u2014 contact support</string>
+    <string name="btn_resend_delivery_otp">Resend OTP</string>
+    <string name="msg_delivery_otp_resent">Code resent to customer</string>
+    <string name="error_delivery_otp_resend_cooldown">Please wait %1$d s before resending again</string>
+    <string name="error_delivery_otp_resend_failed">Could not resend the code \u2014 try again</string>
+    <string name="resend_otp_channel_title">Resend code via</string>
+    <string name="resend_otp_channel_email">Email</string>
+    <string name="resend_otp_channel_notification">App notification</string>
+    <string name="btn_resend_pickup_otp">Resend OTP</string>
+    <string name="msg_pickup_otp_resent">Code resent to restaurant</string>
+    <string name="error_pickup_otp_resend_cooldown">Please wait %1$d s before resending again</string>
+    <string name="error_pickup_otp_resend_failed">Could not resend the code \u2014 try again</string>
 
     <!-- Pickup OTP (migration 83, 2026-09-11) — mirrors the delivery_otp
          strings above exactly, one-for-one. -->

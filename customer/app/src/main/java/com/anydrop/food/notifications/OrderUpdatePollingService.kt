@@ -1,8 +1,10 @@
 package com.anydrop.food.notifications
 
+import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.os.IBinder
 import androidx.core.content.ContextCompat
 import com.anydrop.food.network.ApiClient
@@ -15,8 +17,10 @@ import kotlinx.coroutines.launch
 
 /**
  * The "outside the app" counterpart to the notification bell, for order
- * status updates specifically — "Order accepted", "Preparing your order",
- * "Order ready", etc. (2026-08-21 app-owner request). Mirrors the
+ * status updates specifically — "Order accepted", "Out for delivery",
+ * "Order delivered", etc. (2026-08-21 app-owner request, trimmed
+ * 2026-09-20 — see orders-status.php/orders-accept.php/orders-pickup.php's
+ * own notes for exactly which titles were removed). Mirrors the
  * restaurant app's `OrderPollingService` in mechanism (foreground service,
  * 15s poll, `startForeground()` for process survival — see that class's
  * kdoc for the full reliability caveat re: OEM battery management / no
@@ -135,14 +139,39 @@ class OrderUpdatePollingService : Service() {
         prefs.edit().putStringSet(KEY_ACTIVE_ORDER_IDS, ids.map { it.toString() }.toSet()).apply()
     }
 
-    private fun buildMonitoringNotification() =
-        androidx.core.app.NotificationCompat.Builder(this, NotificationHelper.CHANNEL_ORDER_UPDATES)
+    /** This is the mandatory ongoing notification a foreground service
+     *  must show (Android requirement — can't be removed entirely without
+     *  dropping the foreground service, which is what keeps this polling
+     *  alive in the background at all). 2026-09-20 (app-owner ask): kept
+     *  it out of the way as much as Android allows — low priority, no
+     *  sound, and tapping it now opens the actual Track screen
+     *  (OrderStatusActivity) for whichever order is being watched, instead
+     *  of doing nothing. With more than one active order it opens the most
+     *  recently added one; the bell/notification-list is still there for
+     *  anyone tracking several at once. */
+    private fun buildMonitoringNotification(): android.app.Notification {
+        val trackedOrderId = activeOrderIds().maxOrNull()
+        val contentIntent = if (trackedOrderId != null) {
+            Intent(this, com.anydrop.food.ui.orderstatus.OrderStatusActivity::class.java)
+                .putExtra(com.anydrop.food.ui.orderstatus.OrderStatusActivity.EXTRA_ORDER_ID, trackedOrderId)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        } else {
+            Intent(this, com.anydrop.food.ui.home.HomeActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        }
+        val pendingIntentFlags = PendingIntent.FLAG_UPDATE_CURRENT or
+            (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) PendingIntent.FLAG_IMMUTABLE else 0)
+        val pendingIntent = PendingIntent.getActivity(this, NOTIF_ID_MONITORING, contentIntent, pendingIntentFlags)
+
+        return androidx.core.app.NotificationCompat.Builder(this, NotificationHelper.CHANNEL_ORDER_UPDATES)
             .setSmallIcon(com.anydrop.food.R.drawable.ic_notification)
-            .setContentTitle("Tracking your order")
-            .setContentText("You'll be notified as your order status changes")
+            .setContentTitle("Order status")
+            .setContentText("Tap to track your order")
+            .setContentIntent(pendingIntent)
             .setOngoing(true)
             .setPriority(androidx.core.app.NotificationCompat.PRIORITY_LOW)
             .build()
+    }
 
     override fun onBind(intent: Intent?): IBinder? = null
 

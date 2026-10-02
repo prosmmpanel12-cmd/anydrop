@@ -52,7 +52,8 @@ interface ApiService {
     @GET("restaurant/orders-list.php")
     suspend fun getOrders(
         @Query("status") status: String? = null,
-        @Query("page") page: Int = 1
+        @Query("page") page: Int = 1,
+        @Query("per_page") perPage: Int? = null
     ): Response<ApiResponse<Paginated<Order>>>
 
     @GET("restaurant/orders-detail.php")
@@ -179,6 +180,17 @@ interface ApiService {
 
     @POST("restaurant/bank-details-save.php")
     suspend fun saveBankDetails(@Body body: BankDetailsSaveBody): Response<ApiResponse<BankDetailsResult>>
+
+    // ---- Restaurant Payout Requests (PENDING_FEATURES_PRIORITY item #26,
+    // migration 97) — freeze/snapshot model: the amount is fixed
+    // server-side at request time from current_due, so requestPayout()
+    // takes no body at all (see backend's own kdoc on why). ----
+
+    @GET("restaurant/payout.php")
+    suspend fun getPayoutStatus(): Response<ApiResponse<RestaurantPayoutStatusResult>>
+
+    @POST("restaurant/payout.php")
+    suspend fun requestPayout(): Response<ApiResponse<RequestRestaurantPayoutResult>>
 
     @Multipart
     @POST("restaurant/category-photo-upload.php")

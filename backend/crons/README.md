@@ -27,6 +27,7 @@ still the default, specifically so a forgotten default can't sit open.
 | `check-due-limits.php` | every 15–30 min | Suspends a restaurant whose `current_due` has crossed `restaurant_due_limit`, with a notification. |
 | `expire-old-otps.php` | daily | Prunes stale `email_otps` rows (used+expired outright, unused ones past 24h). |
 | `cleanup-rider-locations.php` | daily | Deletes `rider_locations` rows older than 48h — pure audit table, nothing reads old rows. |
+| `release-cashback.php` | every 15–30 min | Credits every pending `order_cashback_grants` row whose `release_at` has passed into the customer's wallet (migration 96, item #23). |
 | `auto-update-bestseller-discount.php` | manual / on-demand | Demo-data refresher (bestseller/discount/spicy/kids/offers/tags) — moved here from `scripts/` since it's explicitly "safe to run repeatedly", not because it needs a fixed schedule. Gated by `?key=SEED_ME` (a separate, simpler gate than `require_cron_key()` — this one's a demo-data tool, not a production cron, see its own header). |
 | `backfill-address-areas.php` | manual / on-demand | Re-resolves `customer_addresses.area_id` for rows that couldn't resolve last time (e.g. after adding new `service_areas`). Moved here for the same "safe to run repeatedly" reason as above — CLI-only (`--force` flag), no `?key=` gate needed since it's not a public URL trigger. |
 

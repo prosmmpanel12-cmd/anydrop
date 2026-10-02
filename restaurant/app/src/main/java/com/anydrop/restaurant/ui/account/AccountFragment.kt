@@ -125,6 +125,13 @@ class AccountFragment : Fragment() {
             startActivity(Intent(requireContext(), com.anydrop.restaurant.ui.statement.StatementActivity::class.java))
         }
 
+        // Payout Requests (PENDING_FEATURES_PRIORITY item #26,
+        // migration 97) — same one-line row-launch pattern as the rows
+        // above.
+        binding.btnPayoutRequestRow.setOnClickListener {
+            startActivity(Intent(requireContext(), com.anydrop.restaurant.ui.payout.PayoutRequestActivity::class.java))
+        }
+
         // Support Tickets (PENDING_FEATURES_PRIORITY_2026-09-12.md item
         // #5, this session) — same one-line row-launch pattern as the
         // rows above.

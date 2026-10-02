@@ -1,15 +1,23 @@
 <resources xmlns:tools="http://schemas.android.com/tools">
-    <!-- Parent is forced to Light (not DayNight). We only ship light colors
-         (colors.xml has no values-night variants), but DayNight was letting
-         Material3 components (like TextInputEditText) pick up automatic
-         *dark-mode* text/surface colors on a phone with system dark mode on
-         — e.g. near-white input text — while our backgrounds stayed light,
-         making typed text invisible. Locking to Light fixes that everywhere. -->
-    <style name="Theme.AnydropCustomer" parent="Theme.Material3.Light.NoActionBar">
+    <!-- 2026-09-21 (Item #25) — switched to DayNight now that
+         values-night/colors.xml exists. The original problem this was
+         locked away from (Material3 auto-picking dark-mode text/surface
+         colors while our backgrounds stayed light) is fixed at the
+         root now: every color this theme references has a real
+         values-night counterpart, so DayNight has a complete, correct
+         dark palette to resolve into instead of falling back to M3's
+         own generic dark defaults. colorSurface/colorOnSurface are
+         added explicitly (previously implicit/default) since several
+         M3 components — TextInputEditText included, the exact widget
+         the old comment named — read those two before colorPrimary/
+         android:textColorPrimary. -->
+    <style name="Theme.AnydropCustomer" parent="Theme.Material3.DayNight.NoActionBar">
         <item name="colorPrimary">@color/anydrop_primary</item>
         <item name="colorPrimaryVariant">@color/anydrop_primary_dark</item>
         <item name="colorOnPrimary">@color/white</item>
         <item name="colorSecondary">@color/anydrop_secondary</item>
+        <item name="colorSurface">@color/surface</item>
+        <item name="colorOnSurface">@color/text_primary</item>
         <item name="android:windowBackground">@color/background</item>
         <item name="android:statusBarColor">@color/anydrop_primary</item>
         <item name="android:textColorPrimary">@color/text_primary</item>

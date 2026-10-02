@@ -27,7 +27,11 @@ data class ParsedApiError(
     // Pickup/drop-off flow (this session) — orders-deliver.php's
     // invalid_otp error carries this in `data` (see that endpoint's
     // kdoc). Null for every other error code, which just omit the key.
-    val attemptsRemaining: Int? = null
+    val attemptsRemaining: Int? = null,
+    // Rider-triggered delivery OTP resend — delivery-otp-resend.php's
+    // resend_cooldown error carries this in `data`. Null for every
+    // other error code, which just omit the key.
+    val retryAfterSeconds: Int? = null
 )
 
 fun parseApiError(errorBody: ResponseBody?): ParsedApiError {
@@ -45,7 +49,8 @@ fun parseApiError(errorBody: ResponseBody?): ParsedApiError {
         // path used here (no typed data class) — same reasoning as the
         // fields/reason/status fields above, just numeric.
         val attemptsRemaining = (data?.get("attempts_remaining") as? Double)?.toInt()
-        ParsedApiError(code, fields, reason, status, attemptsRemaining)
+        val retryAfterSeconds = (data?.get("retry_after_seconds") as? Double)?.toInt()
+        ParsedApiError(code, fields, reason, status, attemptsRemaining, retryAfterSeconds)
     } catch (e: Exception) {
         ParsedApiError(null, null, null, null)
     }

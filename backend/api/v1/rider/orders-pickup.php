@@ -131,18 +131,10 @@ insert_status_history($db, $orderId, 'picked_up', 'rider', $riderId);
 insert_status_history($db, $orderId, 'out_for_delivery', 'rider', $riderId, 'auto-advanced after pickup confirmation');
 $db->commit();
 
-$orderStmt = $db->prepare('SELECT customer_id, order_code FROM orders WHERE id = :id LIMIT 1');
-$orderStmt->execute(['id' => $orderId]);
-$order = $orderStmt->fetch();
-if ($order) {
-    create_notification(
-        'customer',
-        (int) $order['customer_id'],
-        'Order picked up',
-        "Order {$order['order_code']} is on its way to you",
-        'order',
-        ['order_id' => $orderId, 'screen' => 'order_status']
-    );
-}
+// 2026-09-20 (app-owner ask): no separate customer notification here
+// anymore — "Out for delivery" already fired from rider/orders-accept.php
+// the moment a rider took this order (see that file's own note); adding
+// a second one for the actual pickup moment was the extra chatter being
+// trimmed.
 
 respond_ok(['order_id' => $orderId, 'status' => 'out_for_delivery']);

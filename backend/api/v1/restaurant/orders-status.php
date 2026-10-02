@@ -67,14 +67,15 @@ insert_status_history($db, $orderId, $newStatus, 'restaurant', $owner['owner_id'
 // 2026-08-21 request that added 'preparing' here is superseded by
 // this one.) The order.status transition itself is untouched — the
 // restaurant app still moves the order through 'preparing' as a
-// normal step, it just doesn't push a notification for it anymore.
-// "Out for delivery" isn't in this map because that status transition
-// (rider assignment) isn't built yet — Phase 4, see track.php's own
-// kdoc — there's nothing to notify on until that ships; add it here
-// the same shape as 'ready' once rider-assignment lands.
-$statusNotifications = [
-    'ready' => ['title' => 'Order ready', 'body' => "Your order {$order['order_code']} is ready"],
-];
+// 2026-09-20 (app-owner ask): the customer-facing order lifecycle was
+// too chatty — "Order ready", "Rider on the way" (rider/orders-accept.php),
+// and "Order picked up" (rider/orders-pickup.php) all got trimmed,
+// leaving only: Order accepted, Out for delivery (fired from
+// rider/orders-accept.php now, see that file's own note), Order
+// rejected, Order delivered, and Payment received. 'ready' itself is
+// unaffected as an order status / dispatch trigger — only the customer
+// notification for it is gone.
+$statusNotifications = [];
 if (isset($statusNotifications[$newStatus])) {
     create_notification(
         'customer',

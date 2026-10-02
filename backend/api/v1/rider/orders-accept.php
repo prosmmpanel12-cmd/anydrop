@@ -219,11 +219,16 @@ $orderStmt = $db->prepare('SELECT customer_id, order_code FROM orders WHERE id =
 $orderStmt->execute(['id' => $orderId]);
 $order = $orderStmt->fetch();
 if ($order) {
+    // 2026-09-20 (app-owner ask): this is now the single "Out for
+    // delivery" moment the customer sees — the old separate "Order
+    // picked up" notification from orders-pickup.php was trimmed (too
+    // chatty), so this fires as soon as a rider accepts, covering both
+    // events with one notification.
     create_notification(
         'customer',
         (int) $order['customer_id'],
-        'Rider on the way',
-        "A delivery partner has picked up order {$order['order_code']}",
+        'Out for delivery',
+        "Order {$order['order_code']} is out for delivery",
         'order',
         ['order_id' => $orderId, 'screen' => 'order_status']
     );

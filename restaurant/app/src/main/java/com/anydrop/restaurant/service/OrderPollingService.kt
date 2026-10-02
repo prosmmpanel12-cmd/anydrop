@@ -86,7 +86,17 @@ class OrderPollingService : Service() {
     private suspend fun pollOnce() {
         try {
             val api = ApiClient.create(applicationContext)
-            val response = api.getOrders(status = "pending")
+            // per_page=50 (backend's own cap) — orders-list.php defaults to
+            // 20/page, and this call was only ever fetching page 1. A
+            // restaurant with more than 20 pending orders at once would
+            // never see anything past the first 20 land in `orders` here,
+            // so those extra ones never made it into knownIds either.
+            // Accepting a few orders shifts pagination — one of those
+            // never-seen pending orders would then surface on page 1 and
+            // get wrongly alerted as "new" even though it had been sitting
+            // there the whole time. Fetching the full 50-cap page removes
+            // that blind spot for any realistic pending queue size.
+            val response = api.getOrders(status = "pending", perPage = 50)
             val orders = response.body()?.data?.data ?: return
 
             val currentIds = orders.map { it.id }.toSet()
@@ -104,7 +114,16 @@ class OrderPollingService : Service() {
             // startup always sees whatever's already pending; that isn't
             // "new").
 
-            prefs.edit().putStringSet(KEY_KNOWN_IDS, currentIds.map { it.toString() }.toSet()).apply()
+            // Union with the previous known set rather than replacing it —
+            // a pending order that briefly doesn't come back on this page
+            // (a transient fetch hiccup, or genuinely more than 50 pending
+            // at once) must never be forgotten and then re-alerted the
+            // moment it reappears. IDs that have actually left "pending"
+            // for good (accepted/rejected) just sit harmlessly in this set
+            // forever — the only cost is a few stale ints in SharedPreferences,
+            // never a wrong alert.
+            val mergedIds = (knownIds ?: emptySet()) + currentIds
+            prefs.edit().putStringSet(KEY_KNOWN_IDS, mergedIds.map { it.toString() }.toSet()).apply()
         } catch (e: Exception) {
             // Transient network error — next poll cycle tries again. Not
             // worth surfacing anywhere; this runs silently in the

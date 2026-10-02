@@ -1,0 +1,55 @@
+<resources>
+    <!-- 2026-09-21 (Item #25, PENDING_FEATURES_PRIORITY doc) — dark mode.
+         Every color name here matches values/colors.xml exactly; Android
+         picks this file automatically over the light one whenever the
+         theme (themes.xml) resolves through DayNight and the system is
+         in dark mode. Brand/semantic hues (primary orange, veg green,
+         nonveg red, gold, success/error/info) are kept recognizable but
+         lifted a touch for contrast against dark surfaces, same standard
+         Material dark-theme approach (M3's own tonal palettes do the
+         same lift-for-dark-surfaces adjustment). Anything not worth
+         changing for dark mode (a semi-transparent black scrim, the
+         splash screen's own fixed near-black) is intentionally left out
+         of this file — those live in the base layout, not as a
+         @color reference, and are correct unchanged in both modes. -->
+
+    <!-- Brand -->
+    <color name="anydrop_primary">#FF7043</color>
+    <color name="anydrop_primary_dark">#E64A19</color>
+    <color name="anydrop_primary_container">#4A2A1F</color>
+    <color name="anydrop_secondary">#66BB6A</color>
+
+    <!-- Surfaces -->
+    <color name="background">#121212</color>
+    <color name="surface">#1E1E1E</color>
+    <color name="outline">#3A3A3A</color>
+
+    <!-- Filter chip borders (Home) -->
+    <color name="chip_border_unselected">#4A4A4A</color>
+    <color name="chip_border_selected">#FF7043</color>
+
+    <!-- Text -->
+    <color name="text_primary">#F2F2F2</color>
+    <color name="text_secondary">#B0B0B0</color>
+    <color name="white">#FFFFFF</color>
+
+    <!-- Semantic -->
+    <color name="veg_green">#66BB6A</color>
+    <color name="nonveg_red">#EF5350</color>
+    <color name="rating_gold">#FFC947</color>
+
+    <color name="success_bg">#1E3323</color>
+    <color name="success_fg">#81C784</color>
+    <color name="error_bg">#3B2222</color>
+    <color name="error_fg">#EF9A9A</color>
+    <color name="info_bg">#1E2A3E</color>
+    <color name="info_fg">#90B4E8</color>
+    <color name="offer_fg">#FF8A65</color>
+    <color name="offer_bg">#3D2A22</color>
+    <color name="paused_fg">#FFB74D</color>
+
+    <!-- Login/OTP input boxes -->
+    <color name="anydrop_input_fill">#2A211D</color>
+    <color name="anydrop_input_stroke">#8C6248</color>
+    <color name="anydrop_launcher_bg">#00000000</color>
+</resources>
