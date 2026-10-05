@@ -116,7 +116,7 @@
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnCallRider"
-                style="@style/Widget.MaterialComponents.Button.IconButton"
+                style="@style/Widget.Material3.Button.IconButton"
                 android:layout_width="46dp"
                 android:layout_height="46dp"
                 android:layout_marginStart="10dp"
