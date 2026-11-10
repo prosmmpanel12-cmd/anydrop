@@ -1,6 +1,7 @@
 package com.anydrop.restaurant.ui.insights
 
 import android.content.Context
+import android.animation.ValueAnimator
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
@@ -8,6 +9,7 @@ import android.graphics.RectF
 import android.util.AttributeSet
 import android.view.View
 import androidx.core.content.ContextCompat
+import com.anydrop.restaurant.ui.common.Motion
 import com.anydrop.restaurant.R
 import com.anydrop.restaurant.network.InsightPeakHourCell
 
@@ -79,7 +81,32 @@ class PeakHoursHeatmapView @JvmOverloads constructor(
         }
         grid = newGrid
         maxCount = newMaxCount.coerceAtLeast(0)
-        invalidate()
+        revealAnimator?.cancel()
+        if (!Motion.enabled(context)) {
+            reveal = 1f
+            invalidate()
+            return
+        }
+        reveal = 0f
+        revealAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = Motion.CHART_MS + 150L
+            addUpdateListener {
+                reveal = it.animatedValue as Float
+                invalidate()
+            }
+            start()
+        }
+    }
+
+    // Motion pass: columns (hours) fade in left-to-right; the grid labels
+    // stay put so the chart is readable from the first frame.
+    private var reveal = 1f
+    private var revealAnimator: ValueAnimator? = null
+
+    override fun onDetachedFromWindow() {
+        revealAnimator?.cancel()
+        reveal = 1f
+        super.onDetachedFromWindow()
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
@@ -122,7 +149,12 @@ class PeakHoursHeatmapView @JvmOverloads constructor(
 
             for (col in 0..23) {
                 val count = grid[row][col]
-                cellPaint.color = colorForCount(count)
+                val base = colorForCount(count)
+                val colP = ((reveal * 1.5f) - (col / 24f) * 0.5f).coerceIn(0f, 1f)
+                cellPaint.color = Color.argb(
+                    (Color.alpha(base) * colP).toInt(),
+                    Color.red(base), Color.green(base), Color.blue(base)
+                )
                 val left = gridLeft + colWidth * col + cellGap / 2f
                 val top = gridTop + rowHeight * row + cellGap / 2f
                 val right = left + colWidth - cellGap

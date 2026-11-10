@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- View tags used by ui/common/Motion.kt to cancel/continue animators. -->
+    <item name="tag_motion_animator" type="id" />
+    <item name="tag_motion_number" type="id" />
+</resources>

@@ -21,6 +21,7 @@ import com.anydrop.restaurant.service.OrderPollingService
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.anydrop.restaurant.ui.account.AccountFragment
 import com.anydrop.restaurant.ui.common.InAppNotifier
+import com.anydrop.restaurant.ui.common.Motion
 import com.anydrop.restaurant.ui.insights.InsightsFragment
 import com.anydrop.restaurant.ui.login.LoginActivity
 import com.anydrop.restaurant.ui.menu.MenuFragment
@@ -126,6 +127,9 @@ class MainActivity : AppCompatActivity() {
             showFragment(fragment)
             true
         }
+        // Tapping the tab you are already on used to rebuild it (reload +
+        // flash). Now it does nothing, which is also what users expect.
+        binding.bottomNav.setOnItemReselectedListener { }
         // Logout lives inside AccountFragment itself (it clears the token
         // and starts LoginActivity directly) rather than being passed in
         // as a constructor callback here — fragment constructor args don't
@@ -261,9 +265,13 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showFragment(fragment: Fragment) {
-        supportFragmentManager.beginTransaction()
-            .replace(R.id.navHostContainer, fragment)
-            .commit()
+        val tx = supportFragmentManager.beginTransaction()
+        // Motion pass: fade-through between tabs (old tab leaves fast, new
+        // tab rises in just after). Skipped when the user turned animations off.
+        if (Motion.enabled(this)) {
+            tx.setCustomAnimations(R.anim.tab_enter, R.anim.tab_exit)
+        }
+        tx.replace(R.id.navHostContainer, fragment).commit()
     }
 
     private fun loadOperationalStatus() {

@@ -14,6 +14,8 @@ import com.anydrop.restaurant.databinding.ItemInsightTopItemBinding
 import com.anydrop.restaurant.network.ApiClient
 import com.anydrop.restaurant.network.InsightsResult
 import com.anydrop.restaurant.ui.common.InAppNotifier
+import com.anydrop.restaurant.ui.common.animateNumber
+import com.anydrop.restaurant.ui.common.revealFromSkeleton
 import com.google.android.material.datepicker.MaterialDatePicker
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import kotlinx.coroutines.Dispatchers
@@ -225,7 +227,8 @@ class InsightsFragment : Fragment() {
 
                 if (response.isSuccessful && result != null) {
                     renderInsights(result)
-                    binding.insightsContent.visibility = View.VISIBLE
+                    if (hasContent) binding.insightsContent.visibility = View.VISIBLE
+                    else binding.insightsContent.revealFromSkeleton()
                 } else {
                     InAppNotifier.show(activity, getString(R.string.insights_load_error), InAppNotifier.Type.ERROR)
                 }
@@ -245,10 +248,10 @@ class InsightsFragment : Fragment() {
     private fun renderInsights(result: InsightsResult) {
         val b = binding
 
-        b.statOrdersValue.text = result.stats.totalOrders.toString()
-        b.statEarningsValue.text = "₹${"%.0f".format(result.stats.totalEarnings)}"
-        b.statAovValue.text = "₹${"%.0f".format(result.stats.averageOrderValue)}"
-        b.statCancellationValue.text = "${"%.1f".format(result.stats.cancellationRatePercent)}%"
+        b.statOrdersValue.animateNumber(result.stats.totalOrders.toDouble()) { it.toInt().toString() }
+        b.statEarningsValue.animateNumber(result.stats.totalEarnings) { "₹${"%.0f".format(it)}" }
+        b.statAovValue.animateNumber(result.stats.averageOrderValue) { "₹${"%.0f".format(it)}" }
+        b.statCancellationValue.animateNumber(result.stats.cancellationRatePercent) { "${"%.1f".format(it)}%" }
 
         b.ordersBarChart.setData(result.dailyChart)
 

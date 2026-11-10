@@ -1,13 +1,16 @@
 package com.anydrop.restaurant.ui.insights
 
 import android.content.Context
+import android.animation.ValueAnimator
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.RectF
 import android.util.AttributeSet
+import android.view.animation.DecelerateInterpolator
 import android.view.View
 import androidx.core.content.ContextCompat
 import com.anydrop.restaurant.R
+import com.anydrop.restaurant.ui.common.Motion
 import com.anydrop.restaurant.network.InsightDailyChartPoint
 import java.text.SimpleDateFormat
 import java.util.Locale
@@ -56,10 +59,37 @@ class OrdersBarChartView @JvmOverloads constructor(
     private val dayFormat = SimpleDateFormat("EEE", Locale.getDefault())
     private val isoFormat = SimpleDateFormat("yyyy-MM-dd", Locale.US)
 
+    // Motion pass: 0 -> 1 reveal progress. Each bar starts a little after the
+    // previous one (left-to-right wave); value labels fade in once their bar
+    // is mostly grown so numbers never float above empty space.
+    private var progress = 1f
+    private var revealAnimator: ValueAnimator? = null
+    private val growInterpolator = DecelerateInterpolator(1.6f)
+
     fun setData(newPoints: List<InsightDailyChartPoint>) {
         points = newPoints
         requestLayout()
-        invalidate()
+        revealAnimator?.cancel()
+        if (!Motion.enabled(context) || newPoints.isEmpty()) {
+            progress = 1f
+            invalidate()
+            return
+        }
+        progress = 0f
+        revealAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = Motion.CHART_MS
+            addUpdateListener {
+                progress = it.animatedValue as Float
+                invalidate()
+            }
+            start()
+        }
+    }
+
+    override fun onDetachedFromWindow() {
+        revealAnimator?.cancel()
+        progress = 1f
+        super.onDetachedFromWindow()
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
@@ -85,17 +115,24 @@ class OrdersBarChartView @JvmOverloads constructor(
 
         points.forEachIndexed { index, point ->
             val centerX = barSlot * index + barSlot / 2f
+            // Per-bar progress with a left-to-right stagger (each bar gets
+            // ~55% of the timeline, offset by index).
+            val stagger = if (points.size > 1) 0.45f * index / (points.size - 1) else 0f
+            val barP = growInterpolator.getInterpolation(((progress - stagger) / 0.55f).coerceIn(0f, 1f))
             val barHeight = if (point.orderCount == 0) {
                 2f * density // a thin sliver so a zero-order day still reads as a bar, not a gap
             } else {
-                (point.orderCount.toFloat() / maxCount) * chartHeight
+                (point.orderCount.toFloat() / maxCount) * chartHeight * barP
             }
             val top = chartBottom - barHeight
             val rect = RectF(centerX - barWidth / 2f, top, centerX + barWidth / 2f, chartBottom)
             canvas.drawRoundRect(rect, 4f * density, 4f * density, if (point.orderCount == 0) barPaintEmpty else barPaint)
 
             if (point.orderCount > 0) {
+                val savedAlpha = valuePaint.alpha
+                valuePaint.alpha = (savedAlpha * ((barP - 0.6f) / 0.4f).coerceIn(0f, 1f)).toInt()
                 canvas.drawText(point.orderCount.toString(), centerX, top - 4f * density, valuePaint)
+                valuePaint.alpha = savedAlpha
             }
 
             val label = try {

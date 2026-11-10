@@ -15,7 +15,12 @@ import com.anydrop.restaurant.network.ApiClient
 import com.anydrop.restaurant.network.Order
 import com.anydrop.restaurant.network.RejectBody
 import com.anydrop.restaurant.network.StatusUpdateBody
+import android.transition.AutoTransition
+import android.transition.TransitionManager
 import com.anydrop.restaurant.ui.common.InAppNotifier
+import com.anydrop.restaurant.ui.common.Motion
+import com.anydrop.restaurant.ui.common.fadeIn
+import com.anydrop.restaurant.ui.common.playEntrance
 import com.anydrop.restaurant.ui.dashboard.OrderAdapter
 import com.anydrop.restaurant.ui.orderdetail.OrderDetailActivity
 import kotlinx.coroutines.delay
@@ -129,8 +134,23 @@ class OrdersFragment : Fragment() {
         _binding = null
     }
 
+    /** Fades the empty-state in instead of popping; hides instantly. */
+    private fun setEmptyState(view: View, show: Boolean) {
+        if (show) {
+            if (view.visibility != View.VISIBLE) view.fadeIn()
+        } else {
+            view.animate().cancel()
+            view.visibility = View.GONE
+        }
+    }
+
     private fun toggleCompleted() {
         completedExpanded = !completedExpanded
+        if (Motion.enabled(requireContext())) {
+            (binding.completedContent.parent as? ViewGroup)?.let {
+                TransitionManager.beginDelayedTransition(it, AutoTransition().setDuration(Motion.BASE_MS))
+            }
+        }
         binding.completedContent.visibility = if (completedExpanded) View.VISIBLE else View.GONE
         binding.completedChevron.text = if (completedExpanded) "▾" else "▸"
         // Load lazily — no point fetching a section the staff never opens.
@@ -155,8 +175,8 @@ class OrdersFragment : Fragment() {
                 val orders = response.body()?.data?.data ?: emptyList()
                 if (_binding == null) return@launch
 
-                newAdapter.submitList(orders)
-                binding.newEmptyText.visibility = if (orders.isEmpty()) View.VISIBLE else View.GONE
+                if (newAdapter.submitList(orders)) binding.newOrdersRecycler.playEntrance()
+                setEmptyState(binding.newEmptyText, orders.isEmpty())
             } catch (e: Exception) {
                 InAppNotifier.show(activity, "Couldn't load orders", InAppNotifier.Type.ERROR)
             } finally {
@@ -176,8 +196,8 @@ class OrdersFragment : Fragment() {
                 val response = api.getOrders(status = STATUS_IN_PROGRESS)
                 val orders = response.body()?.data?.data ?: emptyList()
                 if (_binding == null) return@launch
-                inProgressAdapter.submitList(orders)
-                binding.inProgressEmptyText.visibility = if (orders.isEmpty()) View.VISIBLE else View.GONE
+                if (inProgressAdapter.submitList(orders)) binding.inProgressOrdersRecycler.playEntrance()
+                setEmptyState(binding.inProgressEmptyText, orders.isEmpty())
             } catch (e: Exception) {
                 InAppNotifier.show(activity, "Couldn't load orders", InAppNotifier.Type.ERROR)
             } finally {
@@ -195,8 +215,8 @@ class OrdersFragment : Fragment() {
                 val orders = response.body()?.data?.data ?: emptyList()
                 completedLoadedOnce = true
                 if (_binding == null) return@launch
-                completedAdapter.submitList(orders)
-                binding.completedEmptyText.visibility = if (orders.isEmpty()) View.VISIBLE else View.GONE
+                if (completedAdapter.submitList(orders)) binding.completedOrdersRecycler.playEntrance()
+                setEmptyState(binding.completedEmptyText, orders.isEmpty())
             } catch (e: Exception) {
                 InAppNotifier.show(activity, "Couldn't load orders", InAppNotifier.Type.ERROR)
             } finally {

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Cascades the rows that are on screen at first load (only the visible
+     ones exist in a RecyclerView, so the stagger is naturally capped). -->
+<layoutAnimation xmlns:android="http://schemas.android.com/apk/res/android"
+    android:animation="@anim/item_enter"
+    android:animationOrder="normal"
+    android:delay="0.18" />

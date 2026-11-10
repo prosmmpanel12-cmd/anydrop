@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Motion tokens (ui-ux-pro-max motion pass). One source of truth for every
+     duration used by res/anim, res/animator and ui/common/Motion.kt, so the
+     app moves with one rhythm instead of a different number per screen.
+     Rule of thumb: exits are faster than entrances; press feedback stays
+     inside the 80-150ms window; nothing on a primary action path exceeds
+     ~360ms because a restaurant is busy and speed matters more than flair. -->
+<resources>
+    <integer name="motion_press">110</integer>
+    <integer name="motion_exit">100</integer>
+    <integer name="motion_fast">160</integer>
+    <integer name="motion_base">240</integer>
+    <integer name="motion_slow">360</integer>
+    <integer name="motion_chart">650</integer>
+
+    <!-- Literals live in the XML that uses them (AAPT-safe): press scale 0.97 in
+         animator/press_scale.xml, list stagger 0.18 x motion_base (~43ms) in
+         anim/layout_item_stagger.xml. -->
+</resources>

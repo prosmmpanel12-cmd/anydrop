@@ -10,6 +10,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.EditText
 import androidx.core.content.ContextCompat
+import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.RecyclerView
 import com.anydrop.restaurant.R
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
@@ -52,10 +53,34 @@ class OrderAdapter(
 
     private val orders = mutableListOf<Order>()
 
-    fun submitList(newOrders: List<Order>) {
+    /**
+     * Motion pass: the list is live (polled), so a blanket
+     * notifyDataSetChanged() on every refresh re-bound every card, restarted
+     * every countdown and gave RecyclerView no way to animate anything. A
+     * DiffUtil diff instead lets a brand-new order slide in, an accepted or
+     * rejected order slide out, and untouched cards stay completely still.
+     *
+     * Returns true when this was the first fill (empty -> populated) so the
+     * caller can play the staggered list entrance instead — the default
+     * insert animation would otherwise fight it.
+     */
+    fun submitList(newOrders: List<Order>): Boolean {
+        if (orders.isEmpty()) {
+            orders.addAll(newOrders)
+            notifyDataSetChanged()
+            return newOrders.isNotEmpty()
+        }
+        val old = orders.toList()
+        val diff = DiffUtil.calculateDiff(object : DiffUtil.Callback() {
+            override fun getOldListSize() = old.size
+            override fun getNewListSize() = newOrders.size
+            override fun areItemsTheSame(o: Int, n: Int) = old[o].id == newOrders[n].id
+            override fun areContentsTheSame(o: Int, n: Int) = old[o] == newOrders[n]
+        })
         orders.clear()
         orders.addAll(newOrders)
-        notifyDataSetChanged()
+        diff.dispatchUpdatesTo(this)
+        return false
     }
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): OrderViewHolder {

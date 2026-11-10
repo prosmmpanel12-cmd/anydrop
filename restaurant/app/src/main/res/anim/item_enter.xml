@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Single list row entrance: rises 14dp while fading in. Decelerate = it
+     arrives quickly and settles gently. -->
+<set xmlns:android="http://schemas.android.com/apk/res/android"
+    android:interpolator="@android:interpolator/decelerate_cubic">
+    <translate
+        android:fromYDelta="14dp"
+        android:toYDelta="0dp"
+        android:duration="@integer/motion_base" />
+    <alpha
+        android:fromAlpha="0"
+        android:toAlpha="1"
+        android:duration="@integer/motion_base" />
+</set>

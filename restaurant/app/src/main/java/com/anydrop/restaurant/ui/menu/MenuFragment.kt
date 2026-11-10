@@ -40,6 +40,7 @@ import com.anydrop.restaurant.network.MenuItemCreateBody
 import com.anydrop.restaurant.network.MenuItemUpdateBody
 import com.anydrop.restaurant.network.external.ExternalApiClient
 import com.anydrop.restaurant.ui.common.InAppNotifier
+import com.anydrop.restaurant.ui.common.playEntrance
 import kotlinx.coroutines.launch
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.MultipartBody
@@ -295,8 +296,10 @@ class MenuFragment : Fragment() {
                 val itemResp = api.getMenuItems(search = currentSearchQuery).body()?.data?.items ?: emptyList()
                 categories = catResp
                 items = itemResp
+                val firstLoad = !hasLoadedOnce
                 hasLoadedOnce = true
                 applyDisplayFilter()
+                if (firstLoad && _binding != null && visibleCategories.isNotEmpty()) binding.categoriesRecycler.playEntrance()
             } catch (e: Exception) {
                 InAppNotifier.show(activity, getString(R.string.menu_load_failed), InAppNotifier.Type.ERROR)
             } finally {
