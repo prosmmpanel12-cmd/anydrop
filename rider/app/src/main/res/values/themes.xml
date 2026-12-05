@@ -26,9 +26,22 @@
         <item name="android:forceDarkAllowed" tools:targetApi="29">false</item>
         <item name="materialAlertDialogTheme">@style/ThemeOverlay.AnydropRider.AlertDialog</item>
         <item name="alertDialogTheme">@style/ThemeOverlay.AnydropRider.AlertDialog</item>
+        <item name="android:windowAnimationStyle">@style/Animation.AnydropRider.Activity</item>
         <item name="shapeAppearanceCornerExtraSmall">@style/ShapeAppearance.AnydropRider.Button</item>
         <item name="materialButtonStyle">@style/Widget.AnydropRider.Button</item>
         <item name="materialCardViewStyle">@style/Widget.AnydropRider.Card</item>
+    </style>
+
+    <style name="Animation.AnydropRider.Activity" parent="@android:style/Animation.Activity">
+        <item name="android:activityOpenEnterAnimation">@anim/activity_open_enter</item>
+        <item name="android:activityOpenExitAnimation">@anim/activity_open_exit</item>
+        <item name="android:activityCloseEnterAnimation">@anim/activity_close_enter</item>
+        <item name="android:activityCloseExitAnimation">@anim/activity_close_exit</item>
+    </style>
+
+    <style name="Animation.AnydropRider.Dialog" parent="@android:style/Animation.Dialog">
+        <item name="android:windowEnterAnimation">@anim/dialog_enter</item>
+        <item name="android:windowExitAnimation">@anim/dialog_exit</item>
     </style>
 
     <style name="Widget.AnydropRider.Card" parent="Widget.Material3.CardView.Filled">
@@ -47,6 +60,7 @@
         <item name="shapeAppearance">@style/ShapeAppearance.AnydropRider.Button</item>
         <item name="backgroundTint">@color/anydrop_green</item>
         <item name="android:textColor">@color/black</item>
+        <item name="android:stateListAnimator">@animator/press_scale</item>
     </style>
 
     <style name="ThemeOverlay.AnydropRider.AlertDialog" parent="ThemeOverlay.Material3.MaterialAlertDialog">
@@ -57,6 +71,7 @@
         <item name="colorOutline">@color/outline</item>
         <item name="shapeAppearanceOverlay">@style/ShapeAppearance.AnydropRider.Dialog</item>
         <item name="materialAlertDialogTitleTextStyle">@style/TextAppearance.AnydropRider.DialogTitle</item>
+        <item name="android:windowAnimationStyle">@style/Animation.AnydropRider.Dialog</item>
         <item name="buttonBarPositiveButtonStyle">@style/Widget.AnydropRider.Dialog.Button</item>
         <item name="buttonBarNegativeButtonStyle">@style/Widget.AnydropRider.Dialog.Button</item>
     </style>

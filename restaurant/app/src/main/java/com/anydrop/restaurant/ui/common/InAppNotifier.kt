@@ -16,6 +16,14 @@ import com.anydrop.restaurant.R
  * so a Toast is sufficient here.
  */
 object InAppNotifier {
+
+    // Final guard for call sites that pass a backend code directly.
+    private val backendCodePattern = Regex("^[a-z][a-z0-9]*(?:_[a-z0-9]+)+$")
+
+    private fun readableMessage(message: String): String {
+        val code = message.trim()
+        return if (backendCodePattern.matches(code)) com.anydrop.restaurant.network.FriendlyErrors.message(code) else message
+    }
     enum class Type { SUCCESS, ERROR, INFO, WARNING }
 
     fun show(activity: Activity?, message: String, type: Type = Type.INFO) {
@@ -24,7 +32,7 @@ object InAppNotifier {
         val view = activity.layoutInflater.inflate(R.layout.toast_custom, null)
         val chip = view.findViewById<android.widget.FrameLayout>(R.id.toastIconChip)
         val icon = view.findViewById<ImageView>(R.id.toastIcon)
-        view.findViewById<TextView>(R.id.toastMessage).text = message
+        view.findViewById<TextView>(R.id.toastMessage).text = readableMessage(message)
 
         // 2026-08-31 monochrome brand update — the error/warning glyphs
         // (the "!" icon shown in create/login failure toasts) are now

@@ -2,7 +2,7 @@
 /**
  * POST /api/v1/auth/customer/email/request-otp
  * Request:  { "email": "user@example.com" }
- * Response: { "message": "OTP sent" }
+ * Response data: { "message": "Verification code sent.", "expires_at_epoch_ms": 0, "cooldown_seconds": 60 }
  *
  * Email delivery goes through EmailOtpService (AnyDrop_Email_OTP_
  * MultiProvider_Plan.md) — 6-provider failover managed entirely from
@@ -66,15 +66,17 @@ $db = Database::get();
 // index the table already had, so this adds no new index.
 if ($cooldownSeconds > 0) {
     $cooldownStmt = $db->prepare(
-        'SELECT created_at FROM email_otps WHERE email = :e ORDER BY created_at DESC LIMIT 1'
+        'SELECT created_at, expires_at, is_used FROM email_otps WHERE email = :e ORDER BY created_at DESC LIMIT 1'
     );
     $cooldownStmt->execute(['e' => $email]);
     $lastRow = $cooldownStmt->fetch();
-    if ($lastRow) {
-        $secondsSinceLast = time() - strtotime($lastRow['created_at']);
-        if ($secondsSinceLast < $cooldownSeconds) {
+    if ($lastRow && (int) $lastRow['is_used'] === 0 && strtotime($lastRow['expires_at']) > time()) {
+        $secondsSinceLast = max(0, time() - strtotime($lastRow['created_at']));
+        $retryAfter = $cooldownSeconds - $secondsSinceLast;
+        if ($retryAfter > 0) {
             respond_error('otp_request_cooldown', 429, [
-                'retry_after_seconds' => $cooldownSeconds - $secondsSinceLast,
+                'retry_after_seconds' => $retryAfter,
+                'otp_expires_at_epoch_ms' => (int) strtotime($lastRow['expires_at']) * 1000,
             ]);
         }
     }
@@ -93,11 +95,12 @@ $debugOtpEnabled = get_setting('debug_otp_enabled', '0') === '1';
 $deliveryResult = (new EmailOtpService($db))->send($email, $otp, 'customer_login', $expiryMinutes);
 
 if (!$deliveryResult['success'] && !$debugOtpEnabled) {
-    // plan §3 — never claim "OTP sent" when nothing actually accepted
-    // it. On production (debug_otp off) a real delivery failure is a
-    // real error, full stop.
+    // A code that was never delivered must not lock the customer out behind
+    // the cooldown. Mark this row used so the next request can retry safely.
+    $invalidate = $db->prepare('UPDATE email_otps SET is_used = 1 WHERE email = :e AND otp_code = :o AND is_used = 0');
+    $invalidate->execute(['e' => $email, 'o' => $otp]);
     respond_error('email_delivery_unavailable', 503, [
-        'message' => 'Unable to send confirmation code right now. Please try again later.',
+        'message' => 'We could not send the verification code. Please try again shortly.',
     ]);
 }
 
@@ -108,7 +111,11 @@ if (!$deliveryResult['success'] && !$debugOtpEnabled) {
 // exist. Flip it to '1' only on a dev/staging DB; never set it on
 // production. With it on, login stays testable even if no provider is
 // configured yet / a delivery attempt above failed.
-$response = ['message' => 'OTP sent'];
+$response = [
+    'message' => 'Verification code sent.',
+    'expires_at_epoch_ms' => (int) strtotime($expiresAt) * 1000,
+    'cooldown_seconds' => max(0, $cooldownSeconds),
+];
 if ($debugOtpEnabled) {
     $response['debug_otp'] = $otp;
 }

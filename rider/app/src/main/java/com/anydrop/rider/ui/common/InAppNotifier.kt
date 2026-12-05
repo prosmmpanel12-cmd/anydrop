@@ -10,6 +10,14 @@ import com.anydrop.rider.R
 /** Toast-based notifier for the Rider app, styled to match the dark/green
  * theme. Same pattern as the Restaurant app's InAppNotifier. */
 object InAppNotifier {
+
+    // Final guard for call sites that pass a backend code directly.
+    private val backendCodePattern = Regex("^[a-z][a-z0-9]*(?:_[a-z0-9]+)+$")
+
+    private fun readableMessage(message: String): String {
+        val code = message.trim()
+        return if (backendCodePattern.matches(code)) com.anydrop.rider.network.FriendlyErrors.message(code) else message
+    }
     enum class Type { SUCCESS, ERROR, INFO, WARNING }
 
     fun show(activity: Activity?, message: String, type: Type = Type.INFO) {
@@ -18,7 +26,7 @@ object InAppNotifier {
         val view = activity.layoutInflater.inflate(R.layout.toast_custom, null)
         val chip = view.findViewById<android.widget.FrameLayout>(R.id.toastIconChip)
         val icon = view.findViewById<ImageView>(R.id.toastIcon)
-        view.findViewById<TextView>(R.id.toastMessage).text = message
+        view.findViewById<TextView>(R.id.toastMessage).text = readableMessage(message)
 
         val (iconRes, tintColor) = when (type) {
             Type.SUCCESS -> R.drawable.ic_check_circle to R.color.success_fg

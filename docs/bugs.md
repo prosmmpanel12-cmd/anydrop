@@ -93,14 +93,16 @@ No fix needed — noted here so it's not re-flagged in a future audit.
 
 ## 2. Security bugs
 
-### 2.1 🟢 FIXED — OTP request rate limiting
-**Doc-audit correction (2026-08-31 session):** already fixed (Phase J,
-2026-08-14) and confirmed again directly in current source —
-`customer-request-otp.php` now checks a per-email cooldown
-(`app_settings.otp_request_cooldown_seconds`, default 60s) against
-`email_otps`'s most recent row for that address before inserting a new
-one, returning `429 otp_request_cooldown` with `retry_after_seconds`
-when hit. This doc had simply gone stale; no code change needed here.
+### 2.1 🟢 FIXED — OTP request cooldown and restart recovery
+`customer-request-otp.php` enforces the per-email cooldown and returns
+`retry_after_seconds` plus the active code expiry. Used/expired codes do
+not lock the customer out, and a code whose email delivery failed is
+invalidated so it can be requested again. Customer app stores only the
+pending email and server-provided timestamps (never the OTP), restores the
+OTP entry step after restart, and returns to email entry when the code
+expires. The cooldown response remains a machine-readable code; all three
+Android apps translate server codes to English UI text and suppress unknown
+raw codes behind a friendly fallback.
 
 ### 2.2 🟢 FIXED — `debug_otp` gated behind a settings flag, real email delivery now wired
 **Doc-audit correction (2026-08-31 session):** confirmed directly in

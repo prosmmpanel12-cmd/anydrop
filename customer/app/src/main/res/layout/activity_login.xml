@@ -191,6 +191,15 @@
                     android:layout_gravity="center"
                     android:text="@string/btn_resend_otp" />
 
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnChangeEmail"
+                    style="@style/Widget.Material3.Button.TextButton"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:layout_gravity="center"
+                    android:text="@string/btn_change_email" />
+
             </LinearLayout>
 
             <ProgressBar

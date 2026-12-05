@@ -2,7 +2,7 @@ name: Build Anydrop APKs
 
 on:
   push:
-    branches: [ master ]
+    branches: [ master, main, "codex/**" ]
   workflow_dispatch: {}
 
 jobs:

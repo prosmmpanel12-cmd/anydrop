@@ -1,5 +1,18 @@
 # Anydrop — Project Status
 
+## 2026-12-05 — English API errors, OTP resume, and shared motion polish (CI/device verification pending)
+
+- Customer, Restaurant, and Rider apps now use a shared English error-code translation pattern. App notifications translate known backend codes and turn unknown snake-case codes into a safe generic message.
+- Customer OTP login persists the pending email and server-provided expiry/resend timestamps. After a restart, an unexpired code opens the OTP entry step; cooldown responses also open that step and show a resend countdown. The code itself is never persisted.
+- Customer OTP API now returns expiry/cooldown metadata, ignores used/expired rows for cooldown enforcement, and invalidates OTPs when email delivery fails.
+- Customer and Rider app themes now use the same rounded, animated dialog/activity transitions and tactile button press feedback already established in Restaurant. Restaurant and Rider error toasts and Customer banners all sanitize raw server error codes.
+- Removed the remaining Hindi text from the Restaurant app notice so app UI copy remains English.
+- Local Android SDK/Gradle is unavailable here. CI build and device behavior remain pending; this is not marked DONE.
+
+**Next:** GitHub Actions must build all three APKs on `codex/**`; install and verify OTP restart/cooldown, email delivery failure retry, English error messages, and dialog transitions on device.
+
+---
+
 ## 🎉 2026-08-28 — Full build + device verification pass confirmed, whole project (Restaurant + Customer + Admin)
 
 App owner confirmed a full build and on-device test pass across **all

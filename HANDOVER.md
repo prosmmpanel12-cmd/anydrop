@@ -1,3 +1,22 @@
+# Current handover — 2026-12-05
+
+## English API errors, OTP restart recovery, and UI motion consistency
+
+**Branch:** `codex/paytm-cashfree-checkout`
+**Status:** Implemented in source; CI build/device verification pending.
+
+- English error mapping is centralized in Customer, Restaurant, and Rider app notification paths. Raw snake-case API codes fall back to a readable generic message.
+- Customer OTP login stores the pending email plus server expiry/cooldown timestamps, restores the OTP screen after restart, routes cooldown responses to OTP entry, and clears the state after successful verification or expiry. The OTP is never stored locally.
+- Customer OTP endpoint returns expiry/cooldown metadata, only cools down for an unused and unexpired code, and invalidates an undelivered code for retry.
+- Customer and Rider now match Restaurant's rounded dialog/activity transitions and button press feedback. The last non-English app notice was changed to English.
+- Updated API contract, bug notes, status, and the new numbered handover. No `DONE.md` completion entry until the three Android CI builds and device flow are verified.
+
+**Checks available here:** PHP lint, shell syntax/XML structure/static source review, localhost API health. There is no local Android SDK or Gradle wrapper; GitHub Actions is expected to compile the three apps after push.
+
+See `docs/166_Handover_2026-12-05_English_OTP_Restart_UI_Motion.md` for touched files, details, and verification checklist.
+
+---
+
 # Anydrop Restaurant Partner App — UI Fix Handover
 Session date: 31 Aug 2026 (continued, same day)
 

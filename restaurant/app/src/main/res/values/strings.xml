@@ -332,7 +332,7 @@
     <string name="offer_combo_items_locked_fmt">Combo items (can\'t be changed after creation): %1$s</string>
     <string name="offer_combo_item_line_fmt">%1$d× %2$s</string>
 
-    <string name="offer_free_delivery_notice">Free Delivery offer: the customer won\'t be charged a delivery fee — the delivery fee will be deducted from your (restaurant\'s) settlement instead.\nनिःशुल्क डिलीवरी ऑफर: ग्राहक से डिलीवरी शुल्क नहीं लिया जाएगा — यह शुल्क आपके (रेस्टोरेंट के) सेटलमेंट में से काटा जाएगा।</string>
+    <string name="offer_free_delivery_notice">Free Delivery offer: the customer won\'t be charged a delivery fee — the delivery fee will be deducted from your (restaurant\'s) settlement instead.</string>
     <string name="offer_hint_scope">Applies to</string>
     <string name="offer_scope_item">Item</string>
     <string name="offer_scope_category">Category</string>

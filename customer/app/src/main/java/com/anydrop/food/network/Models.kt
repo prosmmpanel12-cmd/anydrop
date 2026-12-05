@@ -52,7 +52,11 @@ data class CompleteProfileBody(val name: String, val mobile: String)
 
 data class CompleteProfileResult(val customer: Customer?)
 
-data class MessageOnly(val message: String?)
+data class MessageOnly(
+    val message: String?,
+    @SerializedName("expires_at_epoch_ms") val expiresAtEpochMs: Long? = null,
+    @SerializedName("cooldown_seconds") val cooldownSeconds: Long? = null
+)
 
 // ---- App version ----
 

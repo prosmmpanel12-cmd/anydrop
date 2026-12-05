@@ -18,7 +18,7 @@ import com.anydrop.restaurant.data.TokenManager
  */
 object ApiClient {
 
-    private const val BASE_URL = "http://localhost:8080/anydrop/api/v1/"
+    private const val BASE_URL = "http://127.0.0.1:8080/anydrop/api/v1/"
 
     /** Static-file root (".../anydrop/") for turning logo-upload.php's
      * relative logo_url into a loadable image URL — same helper/reasoning

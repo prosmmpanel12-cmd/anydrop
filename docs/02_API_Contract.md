@@ -2,7 +2,7 @@
 
 **Version:** 1.0 · **Base URL (example):** `https://anydrop.infinityfreeapp.com/api/v1`
 
-All endpoints return JSON: `{ "success": true|false, "data": {...}, "error": null|"message" }`.
+All endpoints return JSON: `{ "success": true|false, "data": {...}, "error": null|"error_code" }`. Error codes are machine-readable; each Android app translates them into concise English UI text.
 Auth via `Authorization: Bearer <token>` header (JWT-style token, PHP-generated, stored in `auth_tokens` table — not shown in schema doc for brevity but follows same pattern as other tables: `id, owner_type, owner_id, token_hash, expires_at`).
 
 ---
@@ -16,8 +16,9 @@ Login/register via Google Sign-In.
 
 ### `POST /auth/customer/email/request-otp`
 **Request:** `{ "email": "user@example.com" }`
-**Response:** `{ "message": "OTP sent" }`
-**Notes:** OTP generated server-side, emailed via SMTP (configured in `app_settings`), 6-digit, expires per `otp_expiry_minutes` setting.
+**Success data:** `{ "message": "Verification code sent.", "expires_at_epoch_ms": 1796500000000, "cooldown_seconds": 60 }` (plus `debug_otp` only when the development-only setting is enabled).
+**Cooldown error:** HTTP 429, `error: "otp_request_cooldown"`, with `data.retry_after_seconds` and `data.otp_expires_at_epoch_ms`.
+**Notes:** The OTP is generated server-side and emailed through the configured provider. Expiry uses `otp_expiry_minutes`; cooldown uses `otp_request_cooldown_seconds`. Only an unused, unexpired code is subject to the cooldown. If delivery fails, the undelivered code is invalidated so the customer can retry. The Customer app persists the pending email and server-provided expiry/cooldown, restores the OTP entry step after an app restart, and offers “Use a different email.”
 
 ### `POST /auth/customer/email/verify-otp`
 **Request:** `{ "email": "...", "otp": "123456" }`

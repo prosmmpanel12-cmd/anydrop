@@ -17,7 +17,7 @@ import retrofit2.converter.gson.GsonConverterFactory
  */
 object ApiClient {
 
-    private const val BASE_URL = "http://localhost:8080/anydrop/api/v1/"
+    private const val BASE_URL = "http://127.0.0.1:8080/anydrop/api/v1/"
 
     // Rider Order Detail (deep-plan §9, this session) — the address
     // photo comes back as a relative path (same "backend never makes

@@ -21,6 +21,33 @@ class TokenManager(context: Context) {
 
     fun isLoggedIn(): Boolean = !getToken().isNullOrEmpty()
 
+    data class PendingOtp(val email: String, val expiresAtEpochMs: Long, val resendAtEpochMs: Long)
+
+    /** Keeps an unexpired email OTP flow recoverable after the app restarts. */
+    fun savePendingOtp(email: String, expiresAtEpochMs: Long, resendAtEpochMs: Long) {
+        prefs.edit()
+            .putString(KEY_PENDING_OTP_EMAIL, email)
+            .putLong(KEY_PENDING_OTP_EXPIRES_AT, expiresAtEpochMs)
+            .putLong(KEY_PENDING_OTP_RESEND_AT, resendAtEpochMs)
+            .apply()
+    }
+
+    fun getPendingOtp(): PendingOtp? {
+        val email = prefs.getString(KEY_PENDING_OTP_EMAIL, null)?.takeIf { it.isNotBlank() } ?: return null
+        val expiresAt = prefs.getLong(KEY_PENDING_OTP_EXPIRES_AT, 0L)
+        val resendAt = prefs.getLong(KEY_PENDING_OTP_RESEND_AT, 0L)
+        if (expiresAt <= 0L) return null
+        return PendingOtp(email, expiresAt, resendAt)
+    }
+
+    fun clearPendingOtp() {
+        prefs.edit()
+            .remove(KEY_PENDING_OTP_EMAIL)
+            .remove(KEY_PENDING_OTP_EXPIRES_AT)
+            .remove(KEY_PENDING_OTP_RESEND_AT)
+            .apply()
+    }
+
     // Set once CompleteProfileActivity finishes successfully, so a
     // returning customer's next launch doesn't re-prompt them (see
     // LoginActivity.onVerifyOtp's null-check, which is the primary
@@ -61,5 +88,8 @@ class TokenManager(context: Context) {
         private const val KEY_NAME = "name"
         private const val KEY_MOBILE = "mobile"
         private const val KEY_LAST_SEEN_BROADCAST_ID = "last_seen_broadcast_id"
+        private const val KEY_PENDING_OTP_EMAIL = "pending_otp_email"
+        private const val KEY_PENDING_OTP_EXPIRES_AT = "pending_otp_expires_at"
+        private const val KEY_PENDING_OTP_RESEND_AT = "pending_otp_resend_at"
     }
 }

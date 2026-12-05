@@ -22,6 +22,59 @@
         <item name="android:statusBarColor">@color/anydrop_primary</item>
         <item name="android:textColorPrimary">@color/text_primary</item>
         <item name="android:textColorSecondary">@color/text_secondary</item>
+        <item name="materialAlertDialogTheme">@style/ThemeOverlay.AnydropCustomer.AlertDialog</item>
+        <item name="alertDialogTheme">@style/ThemeOverlay.AnydropCustomer.AlertDialog</item>
+        <item name="shapeAppearanceCornerExtraSmall">@style/ShapeAppearance.AnydropCustomer.Button</item>
+        <item name="materialButtonStyle">@style/Widget.AnydropCustomer.Button</item>
+        <item name="android:windowAnimationStyle">@style/Animation.AnydropCustomer.Activity</item>
+    </style>
+
+    <style name="Animation.AnydropCustomer.Activity" parent="@android:style/Animation.Activity">
+        <item name="android:activityOpenEnterAnimation">@anim/activity_open_enter</item>
+        <item name="android:activityOpenExitAnimation">@anim/activity_open_exit</item>
+        <item name="android:activityCloseEnterAnimation">@anim/activity_close_enter</item>
+        <item name="android:activityCloseExitAnimation">@anim/activity_close_exit</item>
+    </style>
+
+    <style name="Animation.AnydropCustomer.Dialog" parent="@android:style/Animation.Dialog">
+        <item name="android:windowEnterAnimation">@anim/dialog_enter</item>
+        <item name="android:windowExitAnimation">@anim/dialog_exit</item>
+    </style>
+
+    <style name="ThemeOverlay.AnydropCustomer.AlertDialog" parent="ThemeOverlay.Material3.MaterialAlertDialog">
+        <item name="colorSurface">@color/surface</item>
+        <item name="colorOnSurface">@color/text_primary</item>
+        <item name="colorOnSurfaceVariant">@color/text_secondary</item>
+        <item name="colorPrimary">@color/anydrop_primary</item>
+        <item name="colorOutline">@color/outline</item>
+        <item name="shapeAppearanceOverlay">@style/ShapeAppearance.AnydropCustomer.Dialog</item>
+        <item name="android:windowAnimationStyle">@style/Animation.AnydropCustomer.Dialog</item>
+        <item name="materialAlertDialogTitleTextStyle">@style/TextAppearance.AnydropCustomer.DialogTitle</item>
+        <item name="buttonBarPositiveButtonStyle">@style/Widget.AnydropCustomer.Dialog.Button</item>
+        <item name="buttonBarNegativeButtonStyle">@style/Widget.AnydropCustomer.Dialog.Button</item>
+        <item name="buttonBarNeutralButtonStyle">@style/Widget.AnydropCustomer.Dialog.Button</item>
+    </style>
+
+    <style name="ShapeAppearance.AnydropCustomer.Dialog" parent="ShapeAppearance.Material3.MediumComponent">
+        <item name="cornerSize">20dp</item>
+    </style>
+
+    <style name="TextAppearance.AnydropCustomer.DialogTitle" parent="MaterialAlertDialog.Material3.Title.Text">
+        <item name="android:textColor">@color/text_primary</item>
+        <item name="android:textStyle">bold</item>
+    </style>
+
+    <style name="Widget.AnydropCustomer.Dialog.Button" parent="Widget.Material3.Button.TextButton.Dialog">
+        <item name="android:textColor">@color/anydrop_primary</item>
+    </style>
+
+    <style name="ShapeAppearance.AnydropCustomer.Button" parent="ShapeAppearance.Material3.Corner.Full">
+        <item name="cornerSize">12dp</item>
+    </style>
+
+    <style name="Widget.AnydropCustomer.Button" parent="Widget.Material3.Button">
+        <item name="shapeAppearance">@style/ShapeAppearance.AnydropCustomer.Button</item>
+        <item name="android:stateListAnimator">@animator/press_scale</item>
     </style>
 
     <style name="Theme.AnydropCustomer.Splash" parent="Theme.AnydropCustomer">

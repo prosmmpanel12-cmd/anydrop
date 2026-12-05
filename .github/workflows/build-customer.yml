@@ -2,7 +2,7 @@ name: Build Customer APK
 
 on:
   push:
-    branches: [ master, main ]
+    branches: [ master, main, "codex/**" ]
     paths:
       - 'customer/**'
       - '.github/workflows/build-customer.yml'

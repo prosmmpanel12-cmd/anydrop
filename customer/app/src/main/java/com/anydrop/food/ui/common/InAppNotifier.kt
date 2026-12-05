@@ -22,6 +22,14 @@ import com.anydrop.food.databinding.ViewInAppBannerBinding
  */
 object InAppNotifier {
 
+    // Final guard for call sites that pass a backend code directly.
+    private val backendCodePattern = Regex("^[a-z][a-z0-9]*(?:_[a-z0-9]+)+$")
+
+    private fun readableMessage(message: String): String {
+        val code = message.trim()
+        return if (backendCodePattern.matches(code)) com.anydrop.food.network.FriendlyErrors.message(code) else message
+    }
+
     enum class Type { SUCCESS, ERROR, INFO, OFFER }
 
     private val handler = Handler(Looper.getMainLooper())
@@ -48,7 +56,7 @@ object InAppNotifier {
         binding.bannerRoot.setBackgroundResource(bgRes)
         val fgColor = ContextCompat.getColor(activity, fgColorRes)
         binding.bannerText.setTextColor(fgColor)
-        binding.bannerText.text = message
+        binding.bannerText.text = readableMessage(message)
         binding.bannerIcon.setImageResource(iconRes)
         binding.bannerIcon.setColorFilter(fgColor)
         binding.bannerClose.setColorFilter(fgColor)

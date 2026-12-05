@@ -19,7 +19,7 @@ import com.anydrop.food.data.TokenManager
  */
 object ApiClient {
 
-    private const val BASE_URL = "http://localhost:8080/anydrop/api/v1/"
+    private const val BASE_URL = "http://127.0.0.1:8080/anydrop/api/v1/"
 
     /** Root for static/uploaded files served directly by the backend host
      * (not through api/v1/), e.g. address-photo.php's returned
